@@ -381,3 +381,46 @@ export function validateAndInspectDataset(candidate: any): DatasetValidationRepo
   };
 }
 
+// ==========================================
+// 5. XSS / SCRIPT-INJECTION SANITIZATION
+// ==========================================
+
+/**
+ * Neutralizes dangerous HTML/script injection payloads while keeping legitimate
+ * business names, references, emails, URLs, and GH₵ symbols completely intact.
+ */
+export function sanitizeInputText(raw: string): string {
+  if (!raw || typeof raw !== 'string') return raw;
+  return raw
+    .replace(/<\s*\/?\s*(script|iframe|object|embed|svg|math|style|link|meta|base)[^>]*>/gi, '')
+    .replace(/\b(javascript|vbscript|data\s*:\s*text\/html)\s*:/gi, '')
+    .replace(/\bon[a-z]{2,20}\s*=\s*(['"]?[^'"\s>]*['"]?)/gi, '');
+}
+
+/**
+ * Recursively sanitizes user-entered string fields across an object graph before
+ * persistence or rendering (skips cryptographic hashes and raw audit snapshots).
+ */
+export function sanitizeStateForXss<T>(value: T, skipKey?: string): T {
+  if (typeof value === 'string') {
+    if (skipKey === 'passwordHash' || skipKey === 'entryHash' || skipKey === 'previousValue' || skipKey === 'newValue') {
+      return value;
+    }
+    return sanitizeInputText(value) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      value[i] = sanitizeStateForXss(value[i]);
+    }
+    return value;
+  }
+  if (value && typeof value === 'object') {
+    const rec = value as Record<string, any>;
+    for (const k of Object.keys(rec)) {
+      rec[k] = sanitizeStateForXss(rec[k], k);
+    }
+    return value;
+  }
+  return value;
+}
+

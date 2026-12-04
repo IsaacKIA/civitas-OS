@@ -89,6 +89,7 @@ import {
   hasPermission,
   computeAuditHash,
   validateAndInspectDataset,
+  sanitizeStateForXss,
   type PermissionAction,
   type DatasetValidationReport
 } from './security.ts';
@@ -225,6 +226,7 @@ export class OpsStore {
   private cloudPushTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeRealtime: (() => void) | null = null;
   private applyingRemoteCloudState = false;
+  private cloudLoginAttempts: Map<string, { count: number; lockedUntil: number }> = new Map();
 
   constructor() {
     const sbCfg = getSupabaseConfigInfo();
@@ -670,6 +672,7 @@ export class OpsStore {
 
   public saveToStorage(): void {
     this.state.users = sanitizeUsersCredentials(this.state.users || [...DEFAULT_USERS]);
+    sanitizeStateForXss(this.state);
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
         window.localStorage.setItem(this.getActiveStorageKey(), JSON.stringify(this.state));
@@ -2451,14 +2454,30 @@ export class OpsStore {
     password: string
   ): Promise<{ success: boolean; user?: SystemUser; error?: string }> {
     const cleanEmail = email.trim().toLowerCase();
+    const attemptState = this.cloudLoginAttempts.get(cleanEmail);
+    if (attemptState && attemptState.lockedUntil > Date.now()) {
+      const minsLeft = Math.ceil((attemptState.lockedUntil - Date.now()) / 60000);
+      return {
+        success: false,
+        error: `Too many failed sign-in attempts. Please wait ${minsLeft} minute(s) before trying again.`
+      };
+    }
+
     const authRes = await signInWithCloudAuth(cleanEmail, password);
     if (!authRes.ok || !authRes.email) {
+      const nextCount = (attemptState?.count || 0) + 1;
+      const lockedUntil = nextCount >= MAX_FAILED_ATTEMPTS ? Date.now() + 5 * 60 * 1000 : 0;
+      this.cloudLoginAttempts.set(cleanEmail, { count: nextCount, lockedUntil });
       this.logAction('LOGIN_FAILED', 'CloudAuth', cleanEmail, 'Unauthenticated', authRes.error || 'Supabase Auth rejected credentials');
       return {
         success: false,
-        error: authRes.error || 'Invalid email or password.'
+        error:
+          lockedUntil > 0
+            ? 'Account sign-in temporarily throttled for 5 minutes after 5 failed attempts.'
+            : authRes.error || 'Invalid email or password.'
       };
     }
+    this.cloudLoginAttempts.delete(cleanEmail);
 
     this.cloudSync = { ...this.cloudSync, authEmail: authRes.email };
     // Pull cloud workspace immediately with the newly issued JWT so all staff accounts are up to date

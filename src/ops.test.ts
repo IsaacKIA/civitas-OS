@@ -21,6 +21,7 @@ import {
 } from './exports.ts';
 import { renderPrintInspectionHtml } from './reports.ts';
 import { SUPABASE_SETUP_SQL } from './supabase-sql.ts';
+import { sanitizeInputText } from './security.ts';
 
 describe('Civitas Operations & Financial Control System — Version 2.1 Suite', () => {
 
@@ -1180,6 +1181,14 @@ describe('Civitas Operations & Financial Control System — Version 2.1 Suite', 
       /Access Denied/,
       'Non-CEO user must be blocked from resetting the database'
     );
+
+    // 3. Verify XSS / Script-Injection Sanitizer strips payloads while preserving legitimate GH₵ text
+    const dirty = 'Acme <script>alert(1)</script> <img src=x onerror=fetch("https://evil.test")> javascript:void(0) GH₵1,250.00';
+    const clean = sanitizeInputText(dirty);
+    assert.ok(!clean.toLowerCase().includes('<script'), 'Script tags must be stripped');
+    assert.ok(!clean.toLowerCase().includes('onerror='), 'Inline event handlers must be stripped');
+    assert.ok(!clean.toLowerCase().includes('javascript:'), 'javascript: URIs must be stripped');
+    assert.ok(clean.includes('GH₵1,250.00'), 'Legitimate Ghana Cedi text must be preserved');
   });
 
 });

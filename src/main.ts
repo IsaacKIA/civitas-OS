@@ -2961,7 +2961,7 @@ class OpsApp {
       const isSelected = this.selectedPrintDocKeys.has(r.key);
       return `
         <tr class="selectable-doc-row" data-key="${r.key}" style="cursor: pointer; background: ${isSelected ? '#ecfdf5' : 'transparent'}; transition: background 0.15s ease;">
-          <td style="text-align: center; width: 42px;" onclick="event.stopPropagation();">
+          <td style="text-align: center; width: 42px;">
             <input type="checkbox" class="doc-row-checkbox" data-key="${r.key}" ${isSelected ? 'checked' : ''} style="width: 16px; height: 16px; cursor: pointer; accent-color: #075545;" />
           </td>
           <td><span class="ops-badge ${r.badgeClass}">${r.typeBadge}</span></td>
@@ -2971,7 +2971,7 @@ class OpsApp {
           <td style="color: #475569; font-size: 12px;">${r.description}</td>
           <td style="text-align: right; font-weight: 800; color: #075545;">${r.amountLabel}</td>
           <td><span style="font-size: 11px; font-weight: 600; color: #475569;">${r.statusLabel}</span></td>
-          <td style="text-align: right; white-space: nowrap;" onclick="event.stopPropagation();">
+          <td style="text-align: right; white-space: nowrap;">
             <button type="button" class="btn-brand-primary btn-single-doc-print" data-key="${r.key}" style="padding: 5px 12px; font-size: 11px;">
               Print PDF
             </button>
@@ -3347,7 +3347,8 @@ class OpsApp {
     };
 
     this.mountEl.querySelectorAll<HTMLElement>('.selectable-doc-row').forEach(row => {
-      row.addEventListener('click', () => {
+      row.addEventListener('click', (ev) => {
+        if ((ev.target as HTMLElement)?.closest('input, button')) return;
         const key = row.dataset.key;
         if (key) toggleDocRowSelection(key);
       });
@@ -4015,15 +4016,18 @@ An official PDF condition report is available upon request. Thank you for choosi
       </head>
       <body>
         ${html}
-        <script>
-          window.onload = function() {
-            window.print();
-          };
-        </script>
       </body>
       </html>
     `);
     printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+      try {
+        printWin.print();
+      } catch {
+        // ignore if popup was closed
+      }
+    }, 250);
   }
 
   // ==========================================
