@@ -94,6 +94,10 @@ import {
 } from './security.ts';
 import {
   getSupabaseConfigInfo,
+  getCloudAuthSession,
+  signInWithCloudAuth,
+  signOutCloudAuth,
+  sendCloudPasswordReset,
   fetchCloudWorkspaceState,
   pushCloudWorkspaceState,
   subscribeToCloudWorkspace,
@@ -104,11 +108,13 @@ import {
 
 export interface CloudSyncState {
   provider: 'supabase' | 'local';
-  status: 'idle' | 'syncing' | 'synced' | 'setup_required' | 'offline' | 'error';
+  status: 'idle' | 'syncing' | 'synced' | 'auth_required' | 'setup_required' | 'offline' | 'error';
   url: string;
   projectRef: string;
   workspaceId: string;
   sqlEditorUrl: string;
+  authUsersUrl: string;
+  authEmail?: string;
   lastSyncedAt?: string;
   lastSyncedBy?: string;
   cloudVersion: number;
@@ -223,11 +229,12 @@ export class OpsStore {
     const sbCfg = getSupabaseConfigInfo();
     this.cloudSync = {
       provider: sbCfg.configured ? 'supabase' : 'local',
-      status: sbCfg.configured ? 'idle' : 'offline',
+      status: sbCfg.configured ? 'auth_required' : 'offline',
       url: sbCfg.url,
       projectRef: sbCfg.projectRef,
       workspaceId: sbCfg.workspaceId,
       sqlEditorUrl: sbCfg.sqlEditorUrl,
+      authUsersUrl: sbCfg.authUsersUrl,
       cloudVersion: 0,
       realtimeConnected: false
     };
@@ -515,6 +522,12 @@ export class OpsStore {
           message: 'All ledgers synced to Supabase Cloud'
         };
         this.ensureRealtimeSubscription();
+      } else if (pushRes.needsAuth) {
+        this.cloudSync = {
+          ...this.cloudSync,
+          status: 'auth_required',
+          message: pushRes.error
+        };
       } else if (pushRes.needsSchema) {
         this.cloudSync = {
           ...this.cloudSync,
@@ -537,7 +550,7 @@ export class OpsStore {
     if (!fetchRes.ok) {
       this.cloudSync = {
         ...this.cloudSync,
-        status: fetchRes.needsSchema ? 'setup_required' : 'offline',
+        status: fetchRes.needsAuth ? 'auth_required' : fetchRes.needsSchema ? 'setup_required' : 'offline',
         message: fetchRes.error || 'Could not reach Supabase'
       };
       this.notify();
@@ -2207,18 +2220,132 @@ export class OpsStore {
     throw new Error('Security Policy Violation: Unrestricted account switching is disabled in production. Please sign in with your personal passcode.');
   }
 
+  /**
+   * Enterprise Supabase Auth Login for mos.civitasestate.com (Zero-Anon Management System).
+   * 1. Authenticates Email + Password against Supabase Auth (obtaining a valid JWT).
+   * 2. Pulls latest cloud workspace state so newly added staff RBAC profiles are present.
+   * 3. Maps the authenticated email to an Active Civitas SystemUser role (blocks Suspended or unprovisioned emails).
+   */
+  public async authenticateWithCloud(
+    email: string,
+    password: string
+  ): Promise<{ success: boolean; user?: SystemUser; error?: string }> {
+    const cleanEmail = email.trim().toLowerCase();
+    const authRes = await signInWithCloudAuth(cleanEmail, password);
+    if (!authRes.ok || !authRes.email) {
+      this.logAction('LOGIN_FAILED', 'CloudAuth', cleanEmail, 'Unauthenticated', authRes.error || 'Supabase Auth rejected credentials');
+      return {
+        success: false,
+        error: authRes.error || 'Invalid email or password.'
+      };
+    }
+
+    this.cloudSync = { ...this.cloudSync, authEmail: authRes.email };
+    // Pull cloud workspace immediately with the newly issued JWT so all staff accounts are up to date
+    await this.syncNowWithCloud('auto');
+
+    const users = this.getUsers();
+    const found = users.find(u => u.email.toLowerCase() === authRes.email!.toLowerCase());
+
+    if (!found) {
+      await signOutCloudAuth();
+      this.cloudSync = { ...this.cloudSync, authEmail: undefined, status: 'auth_required' };
+      this.logAction('SECURITY_ALERT', 'CloudAuth', authRes.email, 'Unprovisioned', 'Supabase user has no Civitas RBAC profile');
+      return {
+        success: false,
+        error: `Authenticated with Supabase (${authRes.email}), but this email is not provisioned in Civitas Team Governance. Ask the Founder to add you under Team & Approvals.`
+      };
+    }
+
+    if (found.status !== 'Active') {
+      await signOutCloudAuth();
+      this.cloudSync = { ...this.cloudSync, authEmail: undefined, status: 'auth_required' };
+      this.logAction('LOGIN_FAILED', 'CloudAuth', found.userId, found.fullName, 'Suspended account blocked at cloud login');
+      return {
+        success: false,
+        error: 'This staff account is currently suspended. Contact the Founder / CEO.'
+      };
+    }
+
+    found.failedLoginAttempts = 0;
+    found.lockedUntil = undefined;
+    found.lastLogin = new Date().toISOString().replace('T', ' ').substring(0, 16);
+    this.currentUser = found;
+    this.strictSecurityMode = true;
+    this.sessionExpiresAt = Date.now() + SESSION_DURATION_MS;
+
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      try {
+        window.sessionStorage.setItem(SESSION_USER_KEY, found.userId);
+        window.sessionStorage.setItem(SESSION_EXPIRY_KEY, String(this.sessionExpiresAt));
+      } catch {
+        // ignore
+      }
+    }
+
+    this.logAction('LOGIN', 'CloudAuthSession', found.userId, `${found.fullName} (${found.role})`, `Supabase Auth JWT verified (${authRes.email})`);
+    this.saveToStorage();
+    return { success: true, user: found };
+  }
+
+  public async restoreCloudAuthSession(): Promise<boolean> {
+    if (typeof window === 'undefined' || this.isDemoSandbox) return false;
+    const session = await getCloudAuthSession();
+    if (!session.authenticated || !session.email) {
+      return false;
+    }
+    this.cloudSync = { ...this.cloudSync, authEmail: session.email };
+    await this.syncNowWithCloud('auto');
+
+    const users = this.getUsers();
+    const found = users.find(u => u.email.toLowerCase() === session.email!.toLowerCase() && u.status === 'Active');
+    if (!found) {
+      return false;
+    }
+    this.currentUser = found;
+    this.strictSecurityMode = true;
+    this.sessionExpiresAt = Date.now() + SESSION_DURATION_MS;
+    if (window.sessionStorage) {
+      try {
+        window.sessionStorage.setItem(SESSION_USER_KEY, found.userId);
+        window.sessionStorage.setItem(SESSION_EXPIRY_KEY, String(this.sessionExpiresAt));
+      } catch {
+        // ignore
+      }
+    }
+    this.notify();
+    return true;
+  }
+
+  public async requestPasswordReset(email: string): Promise<{ ok: boolean; error?: string }> {
+    return sendCloudPasswordReset(email);
+  }
+
   public logout(reason = 'Ended active session'): void {
     if (this.currentUser) {
       this.logAction('LOGOUT', 'UserSession', this.currentUser.userId, `${this.currentUser.fullName} (${this.currentUser.role})`, reason);
     }
     this.currentUser = null;
     this.sessionExpiresAt = null;
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      try {
-        window.sessionStorage.removeItem(SESSION_USER_KEY);
-        window.sessionStorage.removeItem(SESSION_EXPIRY_KEY);
-      } catch {
-        // ignore
+    if (this.unsubscribeRealtime) {
+      this.unsubscribeRealtime();
+      this.unsubscribeRealtime = null;
+    }
+    this.cloudSync = {
+      ...this.cloudSync,
+      authEmail: undefined,
+      realtimeConnected: false,
+      status: this.cloudSync.provider === 'supabase' ? 'auth_required' : 'offline'
+    };
+    if (typeof window !== 'undefined') {
+      void signOutCloudAuth();
+      if (window.sessionStorage) {
+        try {
+          window.sessionStorage.removeItem(SESSION_USER_KEY);
+          window.sessionStorage.removeItem(SESSION_EXPIRY_KEY);
+        } catch {
+          // ignore
+        }
       }
     }
     this.notify();

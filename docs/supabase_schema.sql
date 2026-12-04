@@ -1,7 +1,8 @@
 -- ============================================================================
--- CIVITAS ESTATE & MAINTENANCE — VERSION 2.1 SUPABASE CLOUD SCHEMA & STORAGE
+-- CIVITAS ESTATE & MAINTENANCE — VERSION 2.1 ENTERPRISE MANAGEMENT SYSTEM SQL
 -- Project: https://bkjhlivrqwluvkcgdmsx.supabase.co
--- Production Site: https://mos.civitasestate.com
+-- Production Portal: https://mos.civitasestate.com
+-- Security Model: ZERO Anonymous Access · Authenticated Staff Only · Private Storage
 -- Safe to run repeatedly (100% idempotent) in Supabase SQL Editor.
 -- ============================================================================
 
@@ -220,73 +221,112 @@ CREATE TABLE IF NOT EXISTS public.civitas_period_close (
 );
 
 -- ----------------------------------------------------------------------------
--- 5. ROW-LEVEL SECURITY (RLS) POLICIES
+-- 5. ZERO-ANON PRIVILEGE LOCKDOWN & STRICT AUTHENTICATED RLS POLICIES
 -- ----------------------------------------------------------------------------
+-- Explicitly revoke all privileges from public / anon roles
+REVOKE ALL ON public.civitas_workspaces FROM anon, public;
+REVOKE ALL ON public.civitas_documents FROM anon, public;
+REVOKE ALL ON public.civitas_audit_logs FROM anon, public;
+REVOKE ALL ON public.civitas_users FROM anon, public;
+REVOKE ALL ON public.civitas_customers FROM anon, public;
+REVOKE ALL ON public.civitas_properties FROM anon, public;
+REVOKE ALL ON public.civitas_jobs FROM anon, public;
+REVOKE ALL ON public.civitas_invoices FROM anon, public;
+REVOKE ALL ON public.civitas_payments FROM anon, public;
+REVOKE ALL ON public.civitas_expenses FROM anon, public;
+REVOKE ALL ON public.civitas_funding FROM anon, public;
+REVOKE ALL ON public.civitas_period_close FROM anon, public;
+
+-- Grant strictly required privileges ONLY to authenticated Supabase users
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.civitas_workspaces TO authenticated;
+GRANT SELECT, INSERT ON public.civitas_documents TO authenticated;
+GRANT SELECT, INSERT ON public.civitas_audit_logs TO authenticated;
+
+-- Enable Row-Level Security on all management tables
 ALTER TABLE public.civitas_workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.civitas_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.civitas_audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_customers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_properties ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_funding ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_period_close ENABLE ROW LEVEL SECURITY;
 
--- Workspace read/write policy scoped to Civitas workspaces
+-- Workspace policies: authenticated staff only, scoped to civitas-prod
 DROP POLICY IF EXISTS "civitas_workspaces_select" ON public.civitas_workspaces;
 CREATE POLICY "civitas_workspaces_select"
   ON public.civitas_workspaces FOR SELECT
-  USING (workspace_id = 'civitas-prod');
+  TO authenticated
+  USING (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
 
 DROP POLICY IF EXISTS "civitas_workspaces_insert" ON public.civitas_workspaces;
 CREATE POLICY "civitas_workspaces_insert"
   ON public.civitas_workspaces FOR INSERT
-  WITH CHECK (workspace_id = 'civitas-prod');
+  TO authenticated
+  WITH CHECK (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
 
 DROP POLICY IF EXISTS "civitas_workspaces_update" ON public.civitas_workspaces;
 CREATE POLICY "civitas_workspaces_update"
   ON public.civitas_workspaces FOR UPDATE
-  USING (workspace_id = 'civitas-prod')
-  WITH CHECK (workspace_id = 'civitas-prod');
+  TO authenticated
+  USING (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod')
+  WITH CHECK (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
 
--- Document metadata index policies
+-- Document index policies: authenticated staff only
 DROP POLICY IF EXISTS "civitas_documents_select" ON public.civitas_documents;
 CREATE POLICY "civitas_documents_select"
   ON public.civitas_documents FOR SELECT
-  USING (workspace_id = 'civitas-prod');
+  TO authenticated
+  USING (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
 
 DROP POLICY IF EXISTS "civitas_documents_insert" ON public.civitas_documents;
 CREATE POLICY "civitas_documents_insert"
   ON public.civitas_documents FOR INSERT
-  WITH CHECK (workspace_id = 'civitas-prod');
+  TO authenticated
+  WITH CHECK (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
 
--- Immutable Audit Logs (SELECT and INSERT only — UPDATE/DELETE forbidden by policy + trigger)
+-- Immutable Audit Logs: authenticated SELECT and INSERT only (UPDATE/DELETE blocked)
 DROP POLICY IF EXISTS "civitas_audit_logs_select" ON public.civitas_audit_logs;
 CREATE POLICY "civitas_audit_logs_select"
   ON public.civitas_audit_logs FOR SELECT
-  USING (true);
+  TO authenticated
+  USING (auth.role() = 'authenticated');
 
 DROP POLICY IF EXISTS "civitas_audit_logs_insert" ON public.civitas_audit_logs;
 CREATE POLICY "civitas_audit_logs_insert"
   ON public.civitas_audit_logs FOR INSERT
-  WITH CHECK (true);
+  TO authenticated
+  WITH CHECK (auth.role() = 'authenticated');
 
 -- ----------------------------------------------------------------------------
--- 6. SUPABASE STORAGE BUCKET FOR RECEIPTS, INVOICES & QUOTATIONS
+-- 6. PRIVATE SUPABASE STORAGE BUCKET (SIGNED URLS ONLY — NO PUBLIC ACCESS)
 -- ----------------------------------------------------------------------------
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
   'civitas-documents',
   'civitas-documents',
-  true,
+  false, -- PRIVATE bucket: files are only accessible via time-limited authenticated signed URLs
   15728640, -- 15 MB per file
   ARRAY['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/csv', 'text/plain', 'application/json']
 )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET public = false;
 
 DROP POLICY IF EXISTS "civitas_docs_storage_select" ON storage.objects;
 CREATE POLICY "civitas_docs_storage_select"
   ON storage.objects FOR SELECT
-  USING (bucket_id = 'civitas-documents');
+  TO authenticated
+  USING (bucket_id = 'civitas-documents' AND auth.role() = 'authenticated');
 
 DROP POLICY IF EXISTS "civitas_docs_storage_insert" ON storage.objects;
 CREATE POLICY "civitas_docs_storage_insert"
   ON storage.objects FOR INSERT
-  WITH CHECK (bucket_id = 'civitas-documents');
+  TO authenticated
+  WITH CHECK (bucket_id = 'civitas-documents' AND auth.role() = 'authenticated');
 
 -- ----------------------------------------------------------------------------
 -- 7. ENABLE REALTIME MULTI-DEVICE SYNC ON WORKSPACES

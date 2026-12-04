@@ -1,12 +1,12 @@
 /**
- * CIVITAS ESTATE & MAINTENANCE
- * Supabase Cloud Persistence, Realtime Sync & Document Storage Client
+ * CIVITAS ESTATE & MAINTENANCE — MANAGEMENT OPERATING SYSTEM (MOS)
+ * Enterprise Supabase Auth, Private Cloud Persistence, Realtime Sync & Signed Document Storage
  */
 
 import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js';
 import type { OpsDatabaseState, AuditLogEntry } from './store.ts';
 
-// Public client-side Supabase configuration (publishable key is designed for browser usage with RLS)
+// Public client-side Supabase configuration (publishable key strictly protected by zero-anon RLS)
 const FALLBACK_SUPABASE_URL = 'https://bkjhlivrqwluvkcgdmsx.supabase.co';
 const FALLBACK_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_9s3W5jjKf6zx1aa6I6WG6A_ymeNLM0U';
 const FALLBACK_WORKSPACE_ID = 'civitas-prod';
@@ -33,6 +33,7 @@ export interface SupabaseConfigInfo {
   workspaceId: string;
   configured: boolean;
   sqlEditorUrl: string;
+  authUsersUrl: string;
 }
 
 export interface CloudWorkspaceSnapshot {
@@ -52,6 +53,7 @@ export interface CloudDocumentRecord {
   file_name: string;
   storage_path: string;
   public_url?: string;
+  signed_url?: string;
   mime_type?: string;
   size_bytes?: number;
   uploaded_by: string;
@@ -76,15 +78,16 @@ export function getSupabaseConfigInfo(): SupabaseConfigInfo {
     projectRef,
     workspaceId,
     configured: Boolean(url && key),
-    sqlEditorUrl: `https://supabase.com/dashboard/project/${projectRef}/sql/new`
+    sqlEditorUrl: `https://supabase.com/dashboard/project/${projectRef}/sql/new`,
+    authUsersUrl: `https://supabase.com/dashboard/project/${projectRef}/auth/users`
   };
 }
 
 let cachedClient: SupabaseClient | null = null;
 
 /**
- * Returns a browser-only Supabase client. Returns null in headless Node.js test environments
- * unless explicitly enabled so automated unit tests stay 100% isolated and offline-safe.
+ * Returns a browser-only Supabase client with persistent JWT session management.
+ * Returns null in headless Node.js test environments so unit tests remain isolated & deterministic.
  */
 export function getSupabaseClient(): SupabaseClient | null {
   if (typeof window === 'undefined') {
@@ -99,8 +102,10 @@ export function getSupabaseClient(): SupabaseClient | null {
 
   cachedClient = createClient(url, key, {
     auth: {
-      persistSession: false,
-      autoRefreshToken: false
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      storageKey: 'civitas_mos_supabase_auth_v2'
     },
     realtime: {
       params: {
@@ -120,17 +125,116 @@ export function isMissingTableError(error: any): boolean {
     code === 'PGRST205' ||
     code === '404' ||
     msg.includes('could not find the table') ||
-    msg.includes('does not exist') ||
-    msg.includes('relation')
+    msg.includes('does not exist')
   );
 }
 
-/**
- * Fetches the latest workspace state snapshot from Supabase `civitas_workspaces`.
- */
+export function isPermissionDeniedError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const status = Number(error.status || 0);
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === '42501' ||
+    status === 401 ||
+    status === 403 ||
+    msg.includes('permission denied') ||
+    msg.includes('row-level security') ||
+    msg.includes('jwt')
+  );
+}
+
+// ============================================================================
+// SUPABASE ENTERPRISE AUTHENTICATION
+// ============================================================================
+
+export async function getCloudAuthSession(): Promise<{
+  authenticated: boolean;
+  email?: string;
+  authUserId?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { authenticated: false };
+  try {
+    const { data, error } = await client.auth.getSession();
+    if (error || !data?.session?.user) {
+      return { authenticated: false };
+    }
+    return {
+      authenticated: true,
+      email: data.session.user.email || undefined,
+      authUserId: data.session.user.id
+    };
+  } catch {
+    return { authenticated: false };
+  }
+}
+
+export async function signInWithCloudAuth(
+  email: string,
+  password: string
+): Promise<{
+  ok: boolean;
+  email?: string;
+  authUserId?: string;
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false, error: 'Cloud authentication is only available in browser sessions.' };
+  }
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password
+    });
+    if (error || !data?.user) {
+      return {
+        ok: false,
+        error: error?.message || 'Invalid email or password.'
+      };
+    }
+    return {
+      ok: true,
+      email: data.user.email || email.trim().toLowerCase(),
+      authUserId: data.user.id
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Unable to reach Supabase authentication server.' };
+  }
+}
+
+export async function signOutCloudAuth(): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.auth.signOut();
+  } catch {
+    // ignore network errors during sign-out
+  }
+}
+
+export async function sendCloudPasswordReset(email: string): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Unavailable offline' };
+  try {
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : 'https://mos.civitasestate.com';
+    const { error } = await client.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Could not send password reset email.' };
+  }
+}
+
+// ============================================================================
+// AUTHENTICATED CLOUD WORKSPACE PERSISTENCE & REALTIME
+// ============================================================================
+
 export async function fetchCloudWorkspaceState(): Promise<{
   ok: boolean;
   snapshot?: CloudWorkspaceSnapshot | null;
+  needsAuth?: boolean;
   needsSchema?: boolean;
   error?: string;
 }> {
@@ -138,6 +242,16 @@ export async function fetchCloudWorkspaceState(): Promise<{
   if (!client) {
     return { ok: false, error: 'Browser Supabase client unavailable' };
   }
+
+  const session = await getCloudAuthSession();
+  if (!session.authenticated) {
+    return {
+      ok: false,
+      needsAuth: true,
+      error: 'Authentication required: sign in with your authorized Civitas Supabase account to sync.'
+    };
+  }
+
   const { workspaceId } = getSupabaseConfigInfo();
 
   try {
@@ -153,6 +267,13 @@ export async function fetchCloudWorkspaceState(): Promise<{
           ok: false,
           needsSchema: true,
           error: 'Supabase tables not initialized yet. Run docs/supabase_schema.sql in Supabase SQL Editor.'
+        };
+      }
+      if (isPermissionDeniedError(error)) {
+        return {
+          ok: false,
+          needsSchema: true,
+          error: 'Database permissions need the Enterprise Lockdown SQL (GRANT TO authenticated) run in Supabase SQL Editor.'
         };
       }
       return { ok: false, error: error.message || 'Failed to read cloud state' };
@@ -177,10 +298,6 @@ export async function fetchCloudWorkspaceState(): Promise<{
   }
 }
 
-/**
- * Persists the full transactional state snapshot to Supabase `civitas_workspaces`
- * and mirrors recent immutable audit logs into `civitas_audit_logs`.
- */
 export async function pushCloudWorkspaceState(
   state: OpsDatabaseState,
   updatedBy: string,
@@ -189,6 +306,7 @@ export async function pushCloudWorkspaceState(
   ok: boolean;
   updatedAt?: string;
   version?: number;
+  needsAuth?: boolean;
   needsSchema?: boolean;
   error?: string;
 }> {
@@ -196,6 +314,16 @@ export async function pushCloudWorkspaceState(
   if (!client) {
     return { ok: false, error: 'Browser Supabase client unavailable' };
   }
+
+  const session = await getCloudAuthSession();
+  if (!session.authenticated) {
+    return {
+      ok: false,
+      needsAuth: true,
+      error: 'Sign in with your Supabase Auth account to sync changes to the cloud.'
+    };
+  }
+
   const { workspaceId } = getSupabaseConfigInfo();
   const nowIso = new Date().toISOString();
 
@@ -218,17 +346,16 @@ export async function pushCloudWorkspaceState(
       .single();
 
     if (error) {
-      if (isMissingTableError(error)) {
+      if (isMissingTableError(error) || isPermissionDeniedError(error)) {
         return {
           ok: false,
           needsSchema: true,
-          error: 'Supabase tables not initialized yet. Run docs/supabase_schema.sql in Supabase SQL Editor.'
+          error: 'Run the Enterprise Lockdown SQL in Supabase SQL Editor to grant authenticated sync privileges.'
         };
       }
       return { ok: false, error: error.message || 'Cloud sync write failed' };
     }
 
-    // Best-effort append of latest immutable audit logs (ignore duplicates via ignoreDuplicates)
     if (Array.isArray(state.auditLogs) && state.auditLogs.length > 0) {
       await syncCloudAuditLogs(state.auditLogs.slice(0, 25));
     }
@@ -243,11 +370,6 @@ export async function pushCloudWorkspaceState(
   }
 }
 
-/**
- * Appends new immutable audit log entries to `civitas_audit_logs`.
- * Because `civitas_audit_logs` has an immutability trigger preventing UPDATE/DELETE,
- * we strictly insert with `ignoreDuplicates: true`.
- */
 export async function syncCloudAuditLogs(logs: AuditLogEntry[]): Promise<void> {
   const client = getSupabaseClient();
   if (!client || logs.length === 0) return;
@@ -277,10 +399,27 @@ export async function syncCloudAuditLogs(logs: AuditLogEntry[]): Promise<void> {
   }
 }
 
-/**
- * Uploads an attached receipt, invoice, or quotation file to Supabase Storage
- * (`civitas-documents` bucket) and records metadata in `civitas_documents`.
- */
+// ============================================================================
+// PRIVATE DOCUMENT STORAGE (AUTHENTICATED SIGNED URLS ONLY)
+// ============================================================================
+
+export async function getSignedDocumentUrl(
+  storagePath: string,
+  expiresInSeconds = 3600
+): Promise<string | null> {
+  const client = getSupabaseClient();
+  if (!client || !storagePath) return null;
+  try {
+    const { data, error } = await client.storage
+      .from(SUPABASE_STORAGE_BUCKET)
+      .createSignedUrl(storagePath, expiresInSeconds);
+    if (error || !data?.signedUrl) return null;
+    return data.signedUrl;
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadDocumentToCloud(
   file: File,
   meta: {
@@ -292,6 +431,7 @@ export async function uploadDocumentToCloud(
 ): Promise<{
   ok: boolean;
   publicUrl?: string;
+  signedUrl?: string;
   storagePath?: string;
   error?: string;
 }> {
@@ -299,6 +439,12 @@ export async function uploadDocumentToCloud(
   if (!client) {
     return { ok: false, error: 'Cloud storage unavailable in offline mode' };
   }
+
+  const session = await getCloudAuthSession();
+  if (!session.authenticated) {
+    return { ok: false, error: 'Sign in with Supabase Auth to archive confidential documents.' };
+  }
+
   const { workspaceId } = getSupabaseConfigInfo();
 
   try {
@@ -319,13 +465,9 @@ export async function uploadDocumentToCloud(
       return { ok: false, error: uploadErr.message || 'Storage upload failed' };
     }
 
-    const { data: urlData } = client.storage
-      .from(SUPABASE_STORAGE_BUCKET)
-      .getPublicUrl(storagePath);
+    // Generate a 1-hour private signed URL (never expose public unauthenticated links)
+    const signedUrl = (await getSignedDocumentUrl(storagePath, 3600)) || undefined;
 
-    const publicUrl = urlData?.publicUrl;
-
-    // Record attachment index in civitas_documents (best effort)
     await client.from('civitas_documents').insert({
       workspace_id: workspaceId,
       doc_type: meta.docType,
@@ -333,24 +475,29 @@ export async function uploadDocumentToCloud(
       party_name: meta.partyName || null,
       file_name: file.name,
       storage_path: storagePath,
-      public_url: publicUrl || null,
+      public_url: null, // Strictly private storage — accessed via signed URLs
       mime_type: file.type || 'application/octet-stream',
       size_bytes: file.size,
       uploaded_by: meta.uploadedBy
     });
 
-    return { ok: true, publicUrl, storagePath };
+    return {
+      ok: true,
+      signedUrl,
+      publicUrl: signedUrl,
+      storagePath
+    };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Document upload error' };
   }
 }
 
-/**
- * Lists recently uploaded cloud document attachments from `civitas_documents`.
- */
 export async function listCloudDocuments(limit = 30): Promise<CloudDocumentRecord[]> {
   const client = getSupabaseClient();
   if (!client) return [];
+  const session = await getCloudAuthSession();
+  if (!session.authenticated) return [];
+
   const { workspaceId } = getSupabaseConfigInfo();
   try {
     const { data, error } = await client
@@ -360,16 +507,20 @@ export async function listCloudDocuments(limit = 30): Promise<CloudDocumentRecor
       .order('uploaded_at', { ascending: false })
       .limit(limit);
     if (error || !Array.isArray(data)) return [];
-    return data as CloudDocumentRecord[];
+
+    // Attach fresh 1-hour private signed URLs for each archived file
+    const records = await Promise.all(
+      (data as CloudDocumentRecord[]).map(async row => {
+        const signed = row.storage_path ? await getSignedDocumentUrl(row.storage_path, 3600) : null;
+        return { ...row, signed_url: signed || undefined };
+      })
+    );
+    return records;
   } catch {
     return [];
   }
 }
 
-/**
- * Subscribes to Supabase Realtime updates on `civitas_workspaces` so edits
- * made on another device propagate live to all active sessions.
- */
 export function subscribeToCloudWorkspace(
   onRemoteUpdate: (snapshot: CloudWorkspaceSnapshot) => void,
   onStatusChange?: (connected: boolean) => void

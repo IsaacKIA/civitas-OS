@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { OpsStore } from './store.ts';
 import { createDemoState } from './demo-data.ts';
 import { roundMoney } from './calculations.ts';
-import { getSupabaseConfigInfo, isMissingTableError } from './supabase.ts';
+import { getSupabaseConfigInfo, isMissingTableError, isPermissionDeniedError } from './supabase.ts';
 
 describe('Civitas Operations & Financial Control System — Version 2.1 Suite', () => {
 
@@ -891,6 +891,8 @@ describe('Civitas Operations & Financial Control System — Version 2.1 Suite', 
     assert.strictEqual(isMissingTableError({ code: 'PGRST205', message: 'Could not find the table' }), true);
     assert.strictEqual(isMissingTableError({ code: '42P01', message: 'relation does not exist' }), true);
     assert.strictEqual(isMissingTableError({ code: '23505', message: 'duplicate key' }), false);
+    assert.strictEqual(isPermissionDeniedError({ code: '42501', message: 'permission denied for table civitas_workspaces' }), true);
+    assert.strictEqual(isPermissionDeniedError({ status: 401, message: 'Unauthorized' }), true);
 
     const store = new OpsStore();
     store.loadState(createDemoState());
@@ -899,6 +901,7 @@ describe('Civitas Operations & Financial Control System — Version 2.1 Suite', 
     const cloudState = store.getCloudSyncState();
     assert.strictEqual(cloudState.provider, 'supabase');
     assert.strictEqual(cloudState.projectRef, 'bkjhlivrqwluvkcgdmsx');
+    assert.strictEqual(cloudState.status, 'auth_required', 'Unauthenticated browser boot must default to auth_required (zero-anon lockdown)');
 
     // Verify Smart Document Upload preserves Supabase Storage file URL on posted Expense voucher
     const cloudUrl = 'https://bkjhlivrqwluvkcgdmsx.supabase.co/storage/v1/object/public/civitas-documents/civitas-prod/expense_receipt/sample.pdf';

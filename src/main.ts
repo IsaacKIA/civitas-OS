@@ -57,6 +57,12 @@ class OpsApp {
   private printDocFilter: 'all' | 'quote' | 'invoice' | 'receipt' | 'inspection' = 'all';
   private tableSearchQuery: string = '';
 
+  private isLocalDevHost(): boolean {
+    if (typeof window === 'undefined') return false;
+    const h = window.location.hostname;
+    return h === 'localhost' || h === '127.0.0.1';
+  }
+
   constructor(mountId: string) {
     const el = document.getElementById(mountId);
     if (!el) throw new Error(`Mount element #${mountId} not found`);
@@ -66,6 +72,15 @@ class OpsApp {
     opsStore.subscribe(() => {
       this.render();
     });
+
+    // Restore authenticated Supabase Management session if already signed in
+    if (typeof window !== 'undefined') {
+      void opsStore.restoreCloudAuthSession().then(restored => {
+        if (restored && this.screenMode === 'login') {
+          this.setScreen('dashboard');
+        }
+      });
+    }
 
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', (ev) => {
@@ -320,22 +335,23 @@ class OpsApp {
                 const dotColor =
                   cs.status === 'synced' ? '#16a34a' :
                   cs.status === 'syncing' ? '#2563eb' :
-                  cs.status === 'setup_required' ? '#d97706' :
+                  cs.status === 'setup_required' || cs.status === 'auth_required' ? '#d97706' :
                   cs.status === 'error' ? '#dc2626' : '#64748b';
                 const bg =
                   cs.status === 'synced' ? '#f0fdf4' :
                   cs.status === 'syncing' ? '#eff6ff' :
-                  cs.status === 'setup_required' ? '#fffbeb' :
+                  cs.status === 'setup_required' || cs.status === 'auth_required' ? '#fffbeb' :
                   cs.status === 'error' ? '#fef2f2' : '#f8fafc';
                 const border =
                   cs.status === 'synced' ? '#bbf7d0' :
                   cs.status === 'syncing' ? '#bfdbfe' :
-                  cs.status === 'setup_required' ? '#fde68a' :
+                  cs.status === 'setup_required' || cs.status === 'auth_required' ? '#fde68a' :
                   cs.status === 'error' ? '#fecaca' : '#e2e8f0';
                 const label =
                   cs.status === 'synced' ? (cs.realtimeConnected ? 'Supabase Live' : 'Supabase Synced') :
                   cs.status === 'syncing' ? 'Syncing Cloud...' :
-                  cs.status === 'setup_required' ? 'Supabase Setup Needed' :
+                  cs.status === 'auth_required' ? 'Cloud Sign-In Needed' :
+                  cs.status === 'setup_required' ? 'Lockdown SQL Needed' :
                   cs.status === 'error' ? 'Cloud Sync Retry' : 'Cloud Connecting';
                 return `
                   <button id="btnCloudSyncControl" type="button" title="${this.escapeHtml(cs.message || 'Manage Supabase Cloud Sync & Storage')}" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid ${border}; background: ${bg}; color: #0f172a; font-size: 11px; font-weight: 700; cursor: pointer;">
@@ -508,16 +524,18 @@ class OpsApp {
             </h1>
 
             <p class="landing-subheadline">
-              Property Care &amp; Estate Stewardship
+              Management Operating System &middot; Authorized Personnel Only
             </p>
 
             <div class="landing-cta-group">
               <button id="btnHeroLogin" class="btn-iconic-primary">
-                Enter Portal &rarr;
+                Enter Management Portal &rarr;
               </button>
-              <button id="btnHeroDemoLogin" class="btn-iconic-secondary">
-                Interactive Demo
-              </button>
+              ${this.isLocalDevHost() ? `
+                <button id="btnHeroDemoLogin" class="btn-iconic-secondary">
+                  Local Dev Demo
+                </button>
+              ` : ''}
             </div>
 
             <!-- Whisper-Quiet 3-Pillar Glass Strip -->
@@ -559,10 +577,10 @@ class OpsApp {
               <img src="/assets/logos/Civitas_Official_Logo_Transparent.png" alt="Civitas Estate" style="height: 48px; width: auto; object-fit: contain;" />
             </div>
             <h2 style="font-family: var(--font-serif); font-size: 28px; font-weight: 700; color: #043D33; margin: 0 0 4px 0; letter-spacing: -0.02em;">
-              Welcome Back
+              Executive &amp; Staff Sign In
             </h2>
             <p style="font-size: 13px; color: #64748b; margin: 0;">
-              Sign in to Civitas Operations Portal
+              Civitas Management Operating System &middot; Private Portal
             </p>
           </div>
 
@@ -575,30 +593,39 @@ class OpsApp {
           <form id="formStaffLogin">
             <div style="margin-bottom: 16px;">
               <label style="display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px;">
-                Email or User ID
+                Work Email Address
               </label>
-              <input type="text" id="loginEmailInput" required value="admin@civitasestate.com" placeholder="name@civitasestate.com" style="width: 100%; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13px; box-sizing: border-box; outline: none;">
+              <input type="email" id="loginEmailInput" required value="admin@civitasestate.com" placeholder="name@civitasestate.com" autocomplete="username" style="width: 100%; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13px; box-sizing: border-box; outline: none;">
             </div>
 
-            <div style="margin-bottom: 24px;">
-              <label style="display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px;">
-                Passcode
-              </label>
-              <input type="password" id="loginPinInput" required placeholder="••••••••" autocomplete="current-password" style="width: 100%; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13px; box-sizing: border-box; outline: none;">
+            <div style="margin-bottom: 20px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <label style="display: block; font-size: 12px; font-weight: 700; color: #334155;">
+                  Password
+                </label>
+                <button type="button" id="btnForgotPassword" style="background: none; border: none; color: #075545; font-size: 11px; font-weight: 700; cursor: pointer; padding: 0;">
+                  Forgot password?
+                </button>
+              </div>
+              <input type="password" id="loginPinInput" required placeholder="Enter your Supabase account password" autocomplete="current-password" style="width: 100%; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13px; box-sizing: border-box; outline: none;">
             </div>
 
-            <button type="submit" class="btn-iconic-primary" style="width: 100%; justify-content: center; padding: 14px; font-size: 14px;">
-              Sign In &rarr;
+            <button type="submit" id="btnStaffLoginSubmit" class="btn-iconic-primary" style="width: 100%; justify-content: center; padding: 14px; font-size: 14px;">
+              Sign In Securely &rarr;
             </button>
           </form>
 
-          <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center;">
+          <div style="margin-top: 22px; padding-top: 16px; border-top: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center;">
             <button type="button" id="btnLoginBackToLanding" style="background: none; border: none; color: #64748b; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0;">
               &larr; Back to Home
             </button>
-            <button type="button" id="btnLaunchIsolatedDemo" style="background: none; border: none; color: #075545; font-size: 12px; font-weight: 700; cursor: pointer; padding: 0;">
-              Explore Demo &rarr;
-            </button>
+            ${this.isLocalDevHost() ? `
+              <button type="button" id="btnLaunchIsolatedDemo" style="background: none; border: none; color: #075545; font-size: 12px; font-weight: 700; cursor: pointer; padding: 0;">
+                Local Dev Demo &rarr;
+              </button>
+            ` : `
+              <span style="font-size: 11px; color: #64748b; font-weight: 600;">🔒 End-to-End Authenticated</span>
+            `}
           </div>
         </div>
       </div>
@@ -626,19 +653,41 @@ class OpsApp {
       this.setScreen('landing');
     });
 
-    document.getElementById('formStaffLogin')?.addEventListener('submit', (ev) => {
+    document.getElementById('formStaffLogin')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const emailOrId = (document.getElementById('loginEmailInput') as HTMLInputElement).value;
-      const pin = (document.getElementById('loginPinInput') as HTMLInputElement).value;
+      const email = (document.getElementById('loginEmailInput') as HTMLInputElement).value.trim();
+      const password = (document.getElementById('loginPinInput') as HTMLInputElement).value;
+      const submitBtn = document.getElementById('btnStaffLoginSubmit') as HTMLButtonElement | null;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Verifying Credentials...';
+      }
+
       opsStore.setDemoSandboxMode(false);
-      const res = opsStore.authenticateUser(emailOrId, pin);
+      const res = await opsStore.authenticateWithCloud(email, password);
       if (!res.success) {
-        this.loginError = res.error || 'Authentication failed';
+        this.loginError = res.error || 'Authentication failed. Check your email and password.';
         this.render();
         return;
       }
       this.loginError = '';
       this.setScreen('dashboard');
+    });
+
+    document.getElementById('btnForgotPassword')?.addEventListener('click', async () => {
+      const email = (document.getElementById('loginEmailInput') as HTMLInputElement)?.value.trim();
+      if (!email) {
+        this.loginError = 'Enter your work email address first, then click Forgot password.';
+        this.render();
+        return;
+      }
+      const res = await opsStore.requestPasswordReset(email);
+      if (res.ok) {
+        alert(`Password reset link sent to ${email}. Check your inbox.`);
+      } else {
+        this.loginError = res.error || 'Could not send password reset email.';
+        this.render();
+      }
     });
 
     document.getElementById('btnLaunchIsolatedDemo')?.addEventListener('click', () => {
@@ -4453,7 +4502,7 @@ An official PDF condition report is available upon request. Thank you for choosi
       <div class="ops-modal-backdrop" id="opsModal">
         <div class="ops-modal-content">
           <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 8px 0;">Add Staff / Governance User (${nextId})</h3>
-          <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 16px 0;">Provision a new user account with Role-Based Access Control (RBAC) and a personal security passcode.</p>
+          <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;">Provision a staff member's Role-Based Access Control (RBAC) profile. After saving, create their matching Email &amp; Password login in <a href="${opsStore.getCloudSyncState().authUsersUrl}" target="_blank" rel="noopener" style="color: #075545; font-weight: 700;">Supabase Auth Users &nearr;</a> so they can sign into <strong>mos.civitasestate.com</strong>.</p>
           <form id="formNewUser">
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
               <div>
@@ -5214,28 +5263,28 @@ An official PDF condition report is available upon request. Thank you for choosi
     const cs = opsStore.getCloudSyncState();
     const statusBadgeClass =
       cs.status === 'synced' ? 'badge-ok' :
-      cs.status === 'setup_required' ? 'badge-pending' :
+      cs.status === 'setup_required' || cs.status === 'auth_required' ? 'badge-pending' :
       cs.status === 'error' ? 'badge-attention' : 'badge-reconciled';
 
     const modalHtml = `
       <div class="ops-modal-backdrop" id="opsModal">
-        <div class="ops-modal-content" style="max-width: 720px;">
+        <div class="ops-modal-content" style="max-width: 740px;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px;">
             <div>
-              <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">Supabase Cloud Persistence &amp; Storage</h3>
-              <p style="font-size: 12px; color: #64748b; margin: 0;">Multi-Device PostgreSQL Sync, Realtime Broadcast &amp; Receipt File Archiving</p>
+              <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">Supabase Enterprise Cloud &amp; Private Storage</h3>
+              <p style="font-size: 12px; color: #64748b; margin: 0;">Zero Anonymous Access &bull; Authenticated Staff JWT &bull; Private Signed Receipt Storage</p>
             </div>
             <span class="ops-badge ${statusBadgeClass}">${cs.status.toUpperCase().replace('_', ' ')}</span>
           </div>
 
           <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; font-size: 12px;">
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
-              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Supabase Endpoint</div>
-              <div style="font-family: monospace; font-weight: 700; color: #0f172a; margin-top: 3px; word-break: break-all;">${this.escapeHtml(cs.url)}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Authenticated Session</div>
+              <div style="font-weight: 700; color: #075545; margin-top: 3px;">${cs.authEmail ? `🔒 ${this.escapeHtml(cs.authEmail)}` : '⚠️ Not Signed Into Cloud Auth'}</div>
             </div>
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
-              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Workspace &amp; Live Domain</div>
-              <div style="font-weight: 700; color: #075545; margin-top: 3px;">${this.escapeHtml(cs.workspaceId)} &bull; mos.civitasestate.com</div>
+              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Workspace &amp; Private Portal</div>
+              <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">${this.escapeHtml(cs.workspaceId)} &bull; mos.civitasestate.com</div>
             </div>
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Cloud Version &amp; Realtime</div>
@@ -5248,7 +5297,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           </div>
 
           ${cs.message ? `
-            <div style="background: ${cs.status === 'setup_required' ? '#fffbeb' : cs.status === 'synced' ? '#f0fdf4' : '#f8fafc'}; border: 1px solid ${cs.status === 'setup_required' ? '#fde68a' : cs.status === 'synced' ? '#bbf7d0' : '#e2e8f0'}; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #0f172a;">
+            <div style="background: ${cs.status === 'setup_required' || cs.status === 'auth_required' ? '#fffbeb' : cs.status === 'synced' ? '#f0fdf4' : '#f8fafc'}; border: 1px solid ${cs.status === 'setup_required' || cs.status === 'auth_required' ? '#fde68a' : cs.status === 'synced' ? '#bbf7d0' : '#e2e8f0'}; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #0f172a;">
               <strong>Status Detail:</strong> ${this.escapeHtml(cs.message)}
             </div>
           ` : ''}
@@ -5256,14 +5305,15 @@ An official PDF condition report is available upon request. Thank you for choosi
           <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
             <button type="button" id="btnCloudPullSync" class="btn-brand-primary" style="font-size: 12px; padding: 8px 14px;">🔄 Sync Now (Pull &amp; Verify)</button>
             <button type="button" id="btnCloudForcePush" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px;">☁️ Push Local State to Cloud</button>
-            <button type="button" id="btnCopySupabaseSql" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; border-color: #1d4ed8; color: #1d4ed8;">📋 Copy One-Time Setup SQL</button>
-            <a href="${cs.sqlEditorUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">⚡ Open Supabase SQL Editor &nearr;</a>
+            <button type="button" id="btnCopySupabaseSql" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; border-color: #1d4ed8; color: #1d4ed8;">📋 Copy Lockdown SQL</button>
+            <a href="${cs.sqlEditorUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">⚡ SQL Editor &nearr;</a>
+            <a href="${cs.authUsersUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">👥 Manage Auth Users &nearr;</a>
           </div>
 
           <div style="margin-bottom: 14px;">
-            <div style="font-size: 11px; font-weight: 800; color: #075545; text-transform: uppercase; margin-bottom: 6px;">Cloud Archived Documents (civitas-documents bucket)</div>
+            <div style="font-size: 11px; font-weight: 800; color: #075545; text-transform: uppercase; margin-bottom: 6px;">Private Archived Documents (Signed 1-Hour Access Links)</div>
             <div id="cloudDocsListBox" style="max-height: 150px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: #64748b; background: #ffffff;">
-              Loading archived receipts &amp; invoices...
+              Loading private archived receipts &amp; invoices...
             </div>
           </div>
 
@@ -5299,31 +5349,34 @@ An official PDF condition report is available upon request. Thank you for choosi
         try {
           await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
           this.showToast(
-            'SQL Copied to Clipboard',
-            'Paste into Supabase SQL Editor and click Run, then click "Sync Now" here.'
+            'Enterprise Lockdown SQL Copied',
+            'Paste into Supabase SQL Editor and click Run, then click "Sync Now".'
           );
         } catch {
           prompt('Copy this SQL and run it in Supabase SQL Editor:', SUPABASE_SETUP_SQL);
         }
       });
 
-      // Load archived documents asynchronously
+      // Load archived documents asynchronously with time-limited private signed URLs
       opsStore.getCloudDocuments(15).then(docs => {
         const box = document.getElementById('cloudDocsListBox');
         if (!box) return;
         if (docs.length === 0) {
-          box.innerHTML = 'No files uploaded to <code>civitas-documents</code> yet. Attach a PDF/JPG/PNG in <strong>Upload Quote / Invoice / Receipt</strong> to archive documents in the cloud.';
+          box.innerHTML = 'No files uploaded to private bucket <code>civitas-documents</code> yet. Attach a PDF/JPG/PNG in <strong>Upload Quote / Invoice / Receipt</strong> to archive documents securely.';
           return;
         }
-        box.innerHTML = docs.map(d => `
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #f1f5f9;">
-            <div>
-              <strong style="color: #0f172a;">${this.escapeHtml(d.file_name)}</strong>
-              <span style="margin-left: 6px; font-size: 10px; color: #64748b;">(${this.escapeHtml(d.doc_type)}${d.party_name ? ' · ' + this.escapeHtml(d.party_name) : ''})</span>
+        box.innerHTML = docs.map(d => {
+          const linkUrl = d.signed_url || d.public_url;
+          return `
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #f1f5f9;">
+              <div>
+                <strong style="color: #0f172a;">🔒 ${this.escapeHtml(d.file_name)}</strong>
+                <span style="margin-left: 6px; font-size: 10px; color: #64748b;">(${this.escapeHtml(d.doc_type)}${d.party_name ? ' · ' + this.escapeHtml(d.party_name) : ''})</span>
+              </div>
+              ${linkUrl ? `<a href="${this.escapeHtml(linkUrl)}" target="_blank" rel="noopener" style="color: #075545; font-weight: 700; text-decoration: none;">Signed Link &nearr;</a>` : ''}
             </div>
-            ${d.public_url ? `<a href="${this.escapeHtml(d.public_url)}" target="_blank" rel="noopener" style="color: #075545; font-weight: 700; text-decoration: none;">Open &nearr;</a>` : ''}
-          </div>
-        `).join('');
+          `;
+        }).join('');
       });
     });
   }
