@@ -1,15 +1,83 @@
 -- ============================================================================
--- CIVITAS ESTATE & MAINTENANCE — VERSION 2.1 ENTERPRISE MANAGEMENT SYSTEM SQL
+-- CIVITAS ESTATE & MAINTENANCE — VERSION 2.1 ZERO-TRUST ENTERPRISE LOCKDOWN SQL
 -- Project: https://bkjhlivrqwluvkcgdmsx.supabase.co
 -- Production Portal: https://mos.civitasestate.com
--- Security Model: ZERO Anonymous Access · Authenticated Staff Only · Private Storage
+-- Security Model:
+--   1. ZERO Anonymous Access (REVOKE ALL FROM anon, public)
+--   2. Database-Kernel Email Whitelist (civitas_authorized_staff) — even if an
+--      outsider somehow obtained an authenticated JWT, Postgres returns 0 rows.
+--   3. Database-Kernel Role Enforcement — Board/Internal Auditors are READ-ONLY
+--      at the PostgreSQL layer; ONLY Founder/CEO can modify staff permissions.
+--   4. PRIVATE Signed-URL-Only Receipt Storage (civitas-documents).
 -- Safe to run repeatedly (100% idempotent) in Supabase SQL Editor.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ----------------------------------------------------------------------------
--- 1. MASTER WORKSPACE SNAPSHOT TABLE (Real-Time Multi-Device State Sync)
+-- 1. DATABASE-KERNEL AUTHORIZED STAFF WHITELIST (SOURCE OF TRUTH FOR RLS)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.civitas_authorized_staff (
+  email TEXT PRIMARY KEY,
+  user_id VARCHAR(16) NOT NULL,
+  full_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN (
+    'Founder / CEO',
+    'Operations Coordinator',
+    'Finance & Accounts Officer',
+    'Field Supervisor',
+    'Board / Internal Auditor'
+  )),
+  status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Suspended')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Seed Primary Founder (Isaac Agya Koomson) — idempotent
+INSERT INTO public.civitas_authorized_staff (email, user_id, full_name, role, status)
+VALUES ('admin@civitasestate.com', 'U0001', 'Isaac Agya Koomson', 'Founder / CEO', 'Active')
+ON CONFLICT (email) DO UPDATE
+SET role = 'Founder / CEO', status = 'Active', updated_at = NOW();
+
+-- SECURITY DEFINER helper functions (cannot be bypassed by client JWT tampering)
+CREATE OR REPLACE FUNCTION public.civitas_current_email()
+RETURNS TEXT AS $$
+  SELECT lower(coalesce(auth.jwt() ->> 'email', ''));
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.is_civitas_active_staff()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.civitas_authorized_staff
+    WHERE lower(email) = public.civitas_current_email()
+      AND status = 'Active'
+  );
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.is_civitas_writer()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.civitas_authorized_staff
+    WHERE lower(email) = public.civitas_current_email()
+      AND status = 'Active'
+      AND role <> 'Board / Internal Auditor'
+  );
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.is_civitas_founder()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.civitas_authorized_staff
+    WHERE lower(email) = public.civitas_current_email()
+      AND status = 'Active'
+      AND role = 'Founder / CEO'
+  );
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+-- ----------------------------------------------------------------------------
+-- 2. MASTER WORKSPACE SNAPSHOT TABLE (Real-Time Multi-Device State Sync)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.civitas_workspaces (
   workspace_id TEXT PRIMARY KEY,
@@ -22,7 +90,7 @@ CREATE TABLE IF NOT EXISTS public.civitas_workspaces (
 );
 
 -- ----------------------------------------------------------------------------
--- 2. DOCUMENT ATTACHMENTS INDEX (Uploaded Invoices, Quotes, Receipts)
+-- 3. DOCUMENT ATTACHMENTS INDEX (Uploaded Invoices, Quotes, Receipts)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.civitas_documents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -43,7 +111,7 @@ CREATE INDEX IF NOT EXISTS idx_civitas_documents_workspace
   ON public.civitas_documents (workspace_id, uploaded_at DESC);
 
 -- ----------------------------------------------------------------------------
--- 3. IMMUTABLE CRYPTOGRAPHIC AUDIT LOGS (Append-Only; Blocks UPDATE/DELETE)
+-- 4. IMMUTABLE CRYPTOGRAPHIC AUDIT LOGS (Append-Only; Blocks UPDATE/DELETE)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.civitas_audit_logs (
   id TEXT PRIMARY KEY,
@@ -74,259 +142,107 @@ BEFORE UPDATE OR DELETE ON public.civitas_audit_logs
 FOR EACH ROW EXECUTE FUNCTION public.prevent_audit_log_modification();
 
 -- ----------------------------------------------------------------------------
--- 4. RELATIONAL REPORTING TABLES (Optional BI / SQL Audit Views)
+-- 5. ZERO-ANON PRIVILEGE REVOCATION & DATABASE-KERNEL RLS POLICIES
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.civitas_users (
-  user_id VARCHAR(16) PRIMARY KEY,
-  full_name TEXT NOT NULL,
-  email TEXT UNIQUE NOT NULL,
-  phone TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN (
-    'Founder / CEO',
-    'Operations Coordinator',
-    'Finance & Accounts Officer',
-    'Field Supervisor',
-    'Board / Internal Auditor'
-  )),
-  department TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  failed_login_attempts INT NOT NULL DEFAULT 0,
-  locked_until TIMESTAMPTZ,
-  status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Suspended')),
-  created_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  last_login TEXT,
-  notes TEXT
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_customers (
-  customer_id VARCHAR(16) PRIMARY KEY,
-  customer_name TEXT NOT NULL,
-  category TEXT NOT NULL,
-  phone TEXT NOT NULL,
-  email TEXT,
-  preferred_channel TEXT NOT NULL,
-  area TEXT NOT NULL,
-  lead_source TEXT NOT NULL,
-  first_contact_date DATE NOT NULL,
-  notes TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_properties (
-  property_id VARCHAR(16) PRIMARY KEY,
-  customer_id VARCHAR(16) NOT NULL REFERENCES public.civitas_customers(customer_id),
-  property_type TEXT NOT NULL,
-  area TEXT NOT NULL,
-  address_or_description TEXT NOT NULL,
-  gps_or_landmark TEXT,
-  occupancy_or_use TEXT NOT NULL,
-  active TEXT NOT NULL DEFAULT 'Yes'
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_jobs (
-  job_id VARCHAR(16) PRIMARY KEY,
-  quote_id VARCHAR(16),
-  customer_id VARCHAR(16) NOT NULL REFERENCES public.civitas_customers(customer_id),
-  property_id VARCHAR(16) NOT NULL REFERENCES public.civitas_properties(property_id),
-  division TEXT NOT NULL,
-  service_id VARCHAR(16) NOT NULL,
-  description TEXT,
-  scheduled_date DATE NOT NULL,
-  due_date DATE,
-  completed_date DATE,
-  status TEXT NOT NULL,
-  quality_result TEXT NOT NULL DEFAULT 'Not inspected',
-  rework_or_complaint TEXT NOT NULL DEFAULT 'No',
-  quoted_price NUMERIC(12,2) DEFAULT 0,
-  notes TEXT
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_invoices (
-  invoice_no VARCHAR(16) PRIMARY KEY,
-  customer_id VARCHAR(16) NOT NULL REFERENCES public.civitas_customers(customer_id),
-  job_id VARCHAR(16) REFERENCES public.civitas_jobs(job_id),
-  subscription_id TEXT,
-  invoice_date DATE NOT NULL,
-  amount_before_tax NUMERIC(12,2) NOT NULL CHECK (amount_before_tax >= 0),
-  credit_note_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (credit_note_amount >= 0),
-  cancelled TEXT NOT NULL DEFAULT 'No',
-  notes TEXT
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_payments (
-  payment_id VARCHAR(16) PRIMARY KEY,
-  payment_date DATE NOT NULL,
-  invoice_no VARCHAR(16) NOT NULL REFERENCES public.civitas_invoices(invoice_no),
-  amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
-  wht_deducted_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (wht_deducted_amount >= 0),
-  wht_certificate_ref TEXT,
-  method TEXT NOT NULL,
-  reference TEXT,
-  received_by TEXT,
-  reconciliation_status TEXT NOT NULL DEFAULT 'Unreconciled',
-  reconciled_date DATE,
-  notes TEXT
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_expenses (
-  expense_id VARCHAR(16) PRIMARY KEY,
-  expense_date DATE NOT NULL,
-  supplier TEXT NOT NULL,
-  supplier_reference TEXT,
-  category TEXT NOT NULL,
-  job_id VARCHAR(16) REFERENCES public.civitas_jobs(job_id),
-  amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
-  payment_method TEXT NOT NULL,
-  payment_status TEXT NOT NULL DEFAULT 'Unpaid',
-  approval_status TEXT NOT NULL DEFAULT 'Pending',
-  submitted_by TEXT,
-  submitted_at TIMESTAMPTZ,
-  approved_by TEXT,
-  approved_at TIMESTAMPTZ,
-  rejection_reason TEXT,
-  self_approval_override_reason TEXT,
-  evidence_reference TEXT,
-  funding_source TEXT
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_funding (
-  funding_id VARCHAR(16) PRIMARY KEY,
-  source TEXT NOT NULL,
-  financing_class TEXT,
-  lender_or_grantor TEXT,
-  description TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'Received',
-  amount_requested NUMERIC(12,2) NOT NULL DEFAULT 0,
-  amount_approved NUMERIC(12,2) NOT NULL DEFAULT 0,
-  amount_received NUMERIC(12,2) NOT NULL DEFAULT 0,
-  date_received DATE,
-  payment_method TEXT,
-  document_reference TEXT,
-  notes TEXT
-);
-
-CREATE TABLE IF NOT EXISTS public.civitas_period_close (
-  month DATE PRIMARY KEY,
-  status TEXT NOT NULL CHECK (status IN ('Open', 'Closed')),
-  closed_by TEXT,
-  closed_date DATE,
-  invoices_at_close INT DEFAULT 0,
-  payments_at_close INT DEFAULT 0,
-  expenses_at_close INT DEFAULT 0,
-  assignments_at_close INT DEFAULT 0,
-  open_check_items_at_close INT DEFAULT 0,
-  reopened_by TEXT,
-  reopened_date DATE,
-  reopen_reason TEXT
-);
-
--- ----------------------------------------------------------------------------
--- 5. ZERO-ANON PRIVILEGE LOCKDOWN & STRICT AUTHENTICATED RLS POLICIES
--- ----------------------------------------------------------------------------
--- Explicitly revoke all privileges from public / anon roles
+REVOKE ALL ON public.civitas_authorized_staff FROM anon, public;
 REVOKE ALL ON public.civitas_workspaces FROM anon, public;
 REVOKE ALL ON public.civitas_documents FROM anon, public;
 REVOKE ALL ON public.civitas_audit_logs FROM anon, public;
-REVOKE ALL ON public.civitas_users FROM anon, public;
-REVOKE ALL ON public.civitas_customers FROM anon, public;
-REVOKE ALL ON public.civitas_properties FROM anon, public;
-REVOKE ALL ON public.civitas_jobs FROM anon, public;
-REVOKE ALL ON public.civitas_invoices FROM anon, public;
-REVOKE ALL ON public.civitas_payments FROM anon, public;
-REVOKE ALL ON public.civitas_expenses FROM anon, public;
-REVOKE ALL ON public.civitas_funding FROM anon, public;
-REVOKE ALL ON public.civitas_period_close FROM anon, public;
 
--- Grant strictly required privileges ONLY to authenticated Supabase users
 GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.civitas_authorized_staff TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.civitas_workspaces TO authenticated;
 GRANT SELECT, INSERT ON public.civitas_documents TO authenticated;
 GRANT SELECT, INSERT ON public.civitas_audit_logs TO authenticated;
 
--- Enable Row-Level Security on all management tables
+ALTER TABLE public.civitas_authorized_staff ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.civitas_workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.civitas_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.civitas_audit_logs ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_customers ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_properties ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_jobs ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_invoices ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_payments ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_expenses ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_funding ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.civitas_period_close ENABLE ROW LEVEL SECURITY;
 
--- Workspace policies: authenticated staff only, scoped to civitas-prod
+-- Authorized Staff Whitelist: Active staff can read; ONLY Founder/CEO can modify
+DROP POLICY IF EXISTS "civitas_staff_select" ON public.civitas_authorized_staff;
+CREATE POLICY "civitas_staff_select"
+  ON public.civitas_authorized_staff FOR SELECT TO authenticated
+  USING (public.is_civitas_active_staff());
+
+DROP POLICY IF EXISTS "civitas_staff_insert_founder" ON public.civitas_authorized_staff;
+CREATE POLICY "civitas_staff_insert_founder"
+  ON public.civitas_authorized_staff FOR INSERT TO authenticated
+  WITH CHECK (public.is_civitas_founder());
+
+DROP POLICY IF EXISTS "civitas_staff_update_founder" ON public.civitas_authorized_staff;
+CREATE POLICY "civitas_staff_update_founder"
+  ON public.civitas_authorized_staff FOR UPDATE TO authenticated
+  USING (public.is_civitas_founder())
+  WITH CHECK (public.is_civitas_founder());
+
+DROP POLICY IF EXISTS "civitas_staff_delete_founder" ON public.civitas_authorized_staff;
+CREATE POLICY "civitas_staff_delete_founder"
+  ON public.civitas_authorized_staff FOR DELETE TO authenticated
+  USING (public.is_civitas_founder() AND lower(email) <> 'admin@civitasestate.com');
+
+-- Master Workspace: Active staff read; Active non-auditor writers write
 DROP POLICY IF EXISTS "civitas_workspaces_select" ON public.civitas_workspaces;
 CREATE POLICY "civitas_workspaces_select"
-  ON public.civitas_workspaces FOR SELECT
-  TO authenticated
-  USING (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
+  ON public.civitas_workspaces FOR SELECT TO authenticated
+  USING (public.is_civitas_active_staff() AND workspace_id = 'civitas-prod');
 
 DROP POLICY IF EXISTS "civitas_workspaces_insert" ON public.civitas_workspaces;
 CREATE POLICY "civitas_workspaces_insert"
-  ON public.civitas_workspaces FOR INSERT
-  TO authenticated
-  WITH CHECK (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
+  ON public.civitas_workspaces FOR INSERT TO authenticated
+  WITH CHECK (public.is_civitas_writer() AND workspace_id = 'civitas-prod');
 
 DROP POLICY IF EXISTS "civitas_workspaces_update" ON public.civitas_workspaces;
 CREATE POLICY "civitas_workspaces_update"
-  ON public.civitas_workspaces FOR UPDATE
-  TO authenticated
-  USING (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod')
-  WITH CHECK (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
+  ON public.civitas_workspaces FOR UPDATE TO authenticated
+  USING (public.is_civitas_writer() AND workspace_id = 'civitas-prod')
+  WITH CHECK (public.is_civitas_writer() AND workspace_id = 'civitas-prod');
 
--- Document index policies: authenticated staff only
+-- Document Metadata: Active staff read; Writers insert
 DROP POLICY IF EXISTS "civitas_documents_select" ON public.civitas_documents;
 CREATE POLICY "civitas_documents_select"
-  ON public.civitas_documents FOR SELECT
-  TO authenticated
-  USING (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
+  ON public.civitas_documents FOR SELECT TO authenticated
+  USING (public.is_civitas_active_staff() AND workspace_id = 'civitas-prod');
 
 DROP POLICY IF EXISTS "civitas_documents_insert" ON public.civitas_documents;
 CREATE POLICY "civitas_documents_insert"
-  ON public.civitas_documents FOR INSERT
-  TO authenticated
-  WITH CHECK (auth.role() = 'authenticated' AND workspace_id = 'civitas-prod');
+  ON public.civitas_documents FOR INSERT TO authenticated
+  WITH CHECK (public.is_civitas_writer() AND workspace_id = 'civitas-prod');
 
--- Immutable Audit Logs: authenticated SELECT and INSERT only (UPDATE/DELETE blocked)
+-- Immutable Audit Logs: Active staff SELECT & INSERT only (UPDATE/DELETE forbidden)
 DROP POLICY IF EXISTS "civitas_audit_logs_select" ON public.civitas_audit_logs;
 CREATE POLICY "civitas_audit_logs_select"
-  ON public.civitas_audit_logs FOR SELECT
-  TO authenticated
-  USING (auth.role() = 'authenticated');
+  ON public.civitas_audit_logs FOR SELECT TO authenticated
+  USING (public.is_civitas_active_staff());
 
 DROP POLICY IF EXISTS "civitas_audit_logs_insert" ON public.civitas_audit_logs;
 CREATE POLICY "civitas_audit_logs_insert"
-  ON public.civitas_audit_logs FOR INSERT
-  TO authenticated
-  WITH CHECK (auth.role() = 'authenticated');
+  ON public.civitas_audit_logs FOR INSERT TO authenticated
+  WITH CHECK (public.is_civitas_active_staff());
 
 -- ----------------------------------------------------------------------------
--- 6. PRIVATE SUPABASE STORAGE BUCKET (SIGNED URLS ONLY — NO PUBLIC ACCESS)
+-- 6. PRIVATE SUPABASE STORAGE BUCKET (WHITELISTED STAFF SIGNED URLS ONLY)
 -- ----------------------------------------------------------------------------
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
   'civitas-documents',
   'civitas-documents',
-  false, -- PRIVATE bucket: files are only accessible via time-limited authenticated signed URLs
-  15728640, -- 15 MB per file
+  false,
+  15728640,
   ARRAY['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/csv', 'text/plain', 'application/json']
 )
 ON CONFLICT (id) DO UPDATE SET public = false;
 
 DROP POLICY IF EXISTS "civitas_docs_storage_select" ON storage.objects;
 CREATE POLICY "civitas_docs_storage_select"
-  ON storage.objects FOR SELECT
-  TO authenticated
-  USING (bucket_id = 'civitas-documents' AND auth.role() = 'authenticated');
+  ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'civitas-documents' AND public.is_civitas_active_staff());
 
 DROP POLICY IF EXISTS "civitas_docs_storage_insert" ON storage.objects;
 CREATE POLICY "civitas_docs_storage_insert"
-  ON storage.objects FOR INSERT
-  TO authenticated
-  WITH CHECK (bucket_id = 'civitas-documents' AND auth.role() = 'authenticated');
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'civitas-documents' AND public.is_civitas_writer());
 
 -- ----------------------------------------------------------------------------
 -- 7. ENABLE REALTIME MULTI-DEVICE SYNC ON WORKSPACES

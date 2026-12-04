@@ -353,6 +353,7 @@ class OpsApp {
 
               ${!opsStore.isDemoMode() ? (() => {
                 const cs = opsStore.getCloudSyncState();
+                const isFounderAdmin = opsStore.canCurrentUser('IMPORT_RESET_DATABASE');
                 const dotColor =
                   cs.status === 'synced' ? '#16a34a' :
                   cs.status === 'syncing' ? '#2563eb' :
@@ -368,16 +369,30 @@ class OpsApp {
                   cs.status === 'syncing' ? '#bfdbfe' :
                   cs.status === 'setup_required' || cs.status === 'auth_required' ? '#fde68a' :
                   cs.status === 'error' ? '#fecaca' : '#e2e8f0';
-                const label =
+                const founderLabel =
                   cs.status === 'synced' ? (cs.realtimeConnected ? 'Supabase Live' : 'Supabase Synced') :
                   cs.status === 'syncing' ? 'Syncing Cloud...' :
                   cs.status === 'auth_required' ? 'Cloud Sign-In Needed' :
                   cs.status === 'setup_required' ? 'Lockdown SQL Needed' :
                   cs.status === 'error' ? 'Cloud Sync Retry' : 'Cloud Connecting';
+                const staffLabel =
+                  cs.status === 'synced' ? 'Cloud Synced' :
+                  cs.status === 'syncing' ? 'Syncing...' : 'Sync Standby';
+
+                if (!isFounderAdmin) {
+                  // Non-Founder staff see a strictly read-only sync indicator (no backend vendor details or admin controls)
+                  return `
+                    <span title="Encrypted multi-device cloud persistence" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid ${border}; background: ${bg}; color: #0f172a; font-size: 11px; font-weight: 700;">
+                      <span style="width: 7px; height: 7px; border-radius: 50%; background: ${dotColor}; display: inline-block;"></span>
+                      <span>${staffLabel}</span>
+                    </span>
+                  `;
+                }
+
                 return `
-                  <button id="btnCloudSyncControl" type="button" title="${this.escapeHtml(cs.message || 'Manage Supabase Cloud Sync & Storage')}" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid ${border}; background: ${bg}; color: #0f172a; font-size: 11px; font-weight: 700; cursor: pointer;">
+                  <button id="btnCloudSyncControl" type="button" title="${this.escapeHtml(cs.message || 'Founder Cloud Administration & Storage')}" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid ${border}; background: ${bg}; color: #0f172a; font-size: 11px; font-weight: 700; cursor: pointer;">
                     <span style="width: 7px; height: 7px; border-radius: 50%; background: ${dotColor}; display: inline-block;"></span>
-                    <span>${label}</span>
+                    <span>${founderLabel}</span>
                   </button>
                 `;
               })() : ''}
@@ -1117,9 +1132,11 @@ class OpsApp {
                 Restore Backup JSON
               </button>
               <input type="file" id="inputImportJson" accept=".json" style="display: none;" />
-              <button id="btnPreloadDemo" class="btn-brand-outline" style="font-size: 11px; padding: 6px 12px;">
-                Load Sample Data
-              </button>
+              ${this.isLocalDevHost() ? `
+                <button id="btnPreloadDemo" class="btn-brand-outline" style="font-size: 11px; padding: 6px 12px;">
+                  Load Sample Data
+                </button>
+              ` : ''}
               <button id="btnResetClean" class="btn-brand-outline" style="color: #b91c1c; border-color: #fecaca; font-size: 11px; padding: 6px 12px;">
                 Reset Database
               </button>
@@ -3098,9 +3115,18 @@ class OpsApp {
     });
 
     document.getElementById('btnResetClean')?.addEventListener('click', () => {
-      if (confirm('Reset system to clean production state (all transactional data emptied)?')) {
+      if (!opsStore.canCurrentUser('IMPORT_RESET_DATABASE')) {
+        this.showToast('Access Denied', 'Only the Founder / CEO can reset the database.', 'error');
+        return;
+      }
+      const phrase = prompt(
+        '⚠️ DANGER: This will permanently wipe all operational transactions (customers, jobs, invoices, payments, expenses) and sync the empty state to Supabase Cloud. Your immutable Audit Trail is preserved.\n\nType RESET PRODUCTION exactly to confirm:'
+      );
+      if (phrase === 'RESET PRODUCTION') {
         opsStore.resetToEmpty();
-        alert('System reset to clean production state.');
+        this.showToast('Production Database Reset', 'All transactional registers cleared cleanly (audit trail preserved).');
+      } else if (phrase !== null) {
+        this.showToast('Reset Cancelled', 'Confirmation phrase did not match RESET PRODUCTION.', 'error');
       }
     });
 
@@ -6767,6 +6793,10 @@ An official PDF condition report is available upon request. Thank you for choosi
   }
 
   private showCloudSyncModal(): void {
+    if (!opsStore.canCurrentUser('IMPORT_RESET_DATABASE')) {
+      this.showToast('Restricted Access', 'Cloud Administration controls are restricted to Founder / CEO only.', 'error');
+      return;
+    }
     const cs = opsStore.getCloudSyncState();
     const statusBadgeClass =
       cs.status === 'synced' ? 'badge-ok' :

@@ -5,6 +5,7 @@
 
 import { createClient, type SupabaseClient, type RealtimeChannel } from '@supabase/supabase-js';
 import type { OpsDatabaseState, AuditLogEntry } from './store.ts';
+import type { SystemUser } from './types.ts';
 
 // Public client-side Supabase configuration (publishable key strictly protected by zero-anon RLS)
 const FALLBACK_SUPABASE_URL = 'https://bkjhlivrqwluvkcgdmsx.supabase.co';
@@ -433,6 +434,52 @@ export async function syncCloudAuditLogs(logs: AuditLogEntry[]): Promise<void> {
       .upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
   } catch {
     // Non-blocking audit mirror
+  }
+}
+
+/**
+ * Synchronizes the Founder's Team Governance staff list into `public.civitas_authorized_staff`
+ * so PostgreSQL Row-Level Security enforces exact email + role + active status at the DB kernel.
+ * Only succeeds when signed in as Founder / CEO (`is_civitas_founder()` RLS policy).
+ */
+export async function syncAuthorizedStaffWhitelist(users: SystemUser[]): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client || !Array.isArray(users) || users.length === 0) return;
+
+  try {
+    const nowIso = new Date().toISOString();
+    const rows = users.map(u => ({
+      email: u.email.trim().toLowerCase(),
+      user_id: u.userId,
+      full_name: u.fullName,
+      role: u.role,
+      status: u.status,
+      updated_at: nowIso
+    }));
+
+    await client
+      .from('civitas_authorized_staff')
+      .upsert(rows, { onConflict: 'email' });
+
+    // Remove deleted staff emails from Postgres whitelist (never deletes primary Founder)
+    const activeEmails = new Set(rows.map(r => r.email));
+    const { data: existingRows } = await client
+      .from('civitas_authorized_staff')
+      .select('email');
+
+    if (Array.isArray(existingRows)) {
+      const toDelete = existingRows
+        .map((r: any) => String(r.email || '').toLowerCase())
+        .filter(em => em && em !== 'admin@civitasestate.com' && !activeEmails.has(em));
+      if (toDelete.length > 0) {
+        await client
+          .from('civitas_authorized_staff')
+          .delete()
+          .in('email', toDelete);
+      }
+    }
+  } catch {
+    // Non-blocking: only Founder/CEO has write permission on civitas_authorized_staff
   }
 }
 

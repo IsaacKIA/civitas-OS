@@ -20,6 +20,7 @@ import {
   exportAuditLogCsv
 } from './exports.ts';
 import { renderPrintInspectionHtml } from './reports.ts';
+import { SUPABASE_SETUP_SQL } from './supabase-sql.ts';
 
 describe('Civitas Operations & Financial Control System — Version 2.1 Suite', () => {
 
@@ -1142,6 +1143,43 @@ describe('Civitas Operations & Financial Control System — Version 2.1 Suite', 
       assert.strictEqual(t.status, 'RECONCILED', `Control total ${t.name} must remain RECONCILED`);
       assert.strictEqual(t.countOrValue, 0.00, `Difference for ${t.name} must remain 0.00`);
     });
+  });
+
+  it('Security Hardening: Zero-Trust DB Whitelist SQL, Private Storage, and CEO-Only Destructive Backup Controls', () => {
+    // 1. Verify Lockdown SQL enforces Database-Kernel Email Whitelist & Role Enforcement
+    assert.ok(SUPABASE_SETUP_SQL.includes('civitas_authorized_staff'), 'Must create database-kernel staff whitelist table');
+    assert.ok(SUPABASE_SETUP_SQL.includes('is_civitas_active_staff()'), 'RLS must enforce active staff email whitelist');
+    assert.ok(SUPABASE_SETUP_SQL.includes('is_civitas_writer()'), 'RLS must block Read-Only Auditors from writing at DB level');
+    assert.ok(SUPABASE_SETUP_SQL.includes('is_civitas_founder()'), 'RLS must restrict whitelist modifications to Founder/CEO');
+    assert.ok(SUPABASE_SETUP_SQL.includes('REVOKE ALL ON public.civitas_workspaces FROM anon, public'), 'Must explicitly revoke anon access');
+    assert.ok(SUPABASE_SETUP_SQL.includes("SET public = false WHERE id = 'civitas-documents'"), 'Storage bucket must be locked private');
+
+    // 2. Verify Non-Founder staff roles are strictly denied IMPORT_RESET_DATABASE & resetToEmpty
+    const store = new OpsStore();
+    store.loadState(createDemoState());
+    store.authenticateUser('admin@civitasestate.com', '2026');
+
+    store.addUser({
+      userId: 'U0099',
+      fullName: 'External Board Auditor',
+      email: 'auditor@civitasestate.com',
+      phone: '+233 20 000 0099',
+      role: 'Board / Internal Auditor',
+      department: 'Board & Audit',
+      pinCode: '9999',
+      status: 'Active',
+      createdDate: '2026-09-01'
+    });
+
+    store.logout();
+    const auth = store.authenticateUser('auditor@civitasestate.com', '9999');
+    assert.strictEqual(auth.success, true);
+    assert.strictEqual(store.canCurrentUser('IMPORT_RESET_DATABASE'), false, 'Auditor must never have Cloud Admin / Reset permission');
+    assert.throws(
+      () => store.resetToEmpty(),
+      /Access Denied/,
+      'Non-CEO user must be blocked from resetting the database'
+    );
   });
 
 });

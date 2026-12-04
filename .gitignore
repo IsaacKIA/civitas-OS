@@ -3,3 +3,7 @@ dist
 .DS_Store
 *.local
 .env
+data/
+backups/
+*.zip
+Civitas_Ops_Backup_*.json

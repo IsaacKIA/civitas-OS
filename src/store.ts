@@ -100,6 +100,7 @@ import {
   sendCloudPasswordReset,
   fetchCloudWorkspaceState,
   pushCloudWorkspaceState,
+  syncAuthorizedStaffWhitelist,
   subscribeToCloudWorkspace,
   uploadDocumentToCloud,
   listCloudDocuments,
@@ -509,12 +510,22 @@ export class OpsStore {
     this.notify();
 
     if (mode === 'push' || mode === 'force_push') {
+      if (mode === 'force_push') {
+        this.enforcePermission('IMPORT_RESET_DATABASE');
+      }
+      // Read-only Board / Internal Auditors must never push mutations to the cloud workspace
+      if (this.currentUser?.role === 'Board / Internal Auditor') {
+        return this.getCloudSyncState();
+      }
       const currentVer = this.cloudSync.cloudVersion || 0;
       const nextVersion = currentVer + 1;
       const actor = this.getActorLabel();
       const expectedVer = mode === 'force_push' ? undefined : (currentVer > 0 ? currentVer : undefined);
       const pushRes = await pushCloudWorkspaceState(this.state, actor, nextVersion, expectedVer);
       if (pushRes.ok) {
+        if (this.currentUser?.role === 'Founder / CEO') {
+          void syncAuthorizedStaffWhitelist(this.state.users || []);
+        }
         this.cloudSync = {
           ...this.cloudSync,
           status: 'synced',
