@@ -11,6 +11,15 @@ import { OpsStore } from './store.ts';
 import { createDemoState } from './demo-data.ts';
 import { roundMoney } from './calculations.ts';
 import { getSupabaseConfigInfo, isMissingTableError, isPermissionDeniedError } from './supabase.ts';
+import {
+  exportManagementAccountsCsv,
+  exportInvoicesCsv,
+  exportPaymentsAndWhtCsv,
+  exportExpensesCsv,
+  exportFundingAndCapitalCsv,
+  exportAuditLogCsv
+} from './exports.ts';
+import { renderPrintInspectionHtml } from './reports.ts';
 
 describe('Civitas Operations & Financial Control System — Version 2.1 Suite', () => {
 
@@ -919,6 +928,122 @@ describe('Civitas Operations & Financial Control System — Version 2.1 Suite', 
     const exp = store.getState().expenses.find(e => e.expenseId === res.primaryId)!;
     assert.strictEqual(exp.evidenceReference, cloudUrl, 'Expense evidenceReference must store Supabase Storage URL');
     assert.ok((exp.notes || '').includes(cloudUrl), 'Expense notes must include cloud archive URL');
+  });
+
+  it('Day-1 Company Operations Pack: Settings Editor, Invoice Credit Note & Void Guard, Excel/CSV Exports, and Inspection Site Photo PDF', () => {
+    const store = new OpsStore();
+    store.loadState(createDemoState());
+    store.authenticateUser('admin@civitasestate.com', '2026');
+
+    // 1. Update live Company Profile & Fiscal Settings
+    store.updateSettings({
+      businessRegNumber: 'CS998877665',
+      tin: 'C0012345678',
+      bankDetails: 'Ecobank Ghana • East Legon Branch • Acc: 144100998877',
+      minimumCashReserve: 4000
+    });
+    assert.strictEqual(store.getState().settings.tin, 'C0012345678');
+    assert.strictEqual(store.getState().settings.minimumCashReserve, 4000);
+
+    // 2. Create unpaid invoice, issue a GH₵200 Credit Note, and verify Net Revenue & Receivables reconcile cleanly
+    store.addInvoice({
+      invoiceNo: 'INV0950',
+      customerId: 'C0001',
+      divisionIfNoJob: 'Civitas Fix',
+      invoiceDate: '2026-09-10',
+      termsDays: 7,
+      amountBeforeTax: 1000,
+      cancelled: 'No',
+      notes: 'Electrical panel refurbishment'
+    });
+    const credited = store.issueInvoiceCreditNote('INV0950', 200, 'Client supplied own breaker box');
+    assert.strictEqual(credited.creditNoteAmount, 200);
+    assert.strictEqual(credited.netRevenue, 800);
+    assert.strictEqual(credited.balance, 800);
+
+    // 3. Void/Cancel an unpaid invoice vs. blocking cancellation of a paid invoice
+    store.cancelInvoice('INV0950', 'Duplicate billing entry');
+    const voided = store.getState().invoices.find(i => i.invoiceNo === 'INV0950')!;
+    assert.strictEqual(voided.cancelled, 'Yes');
+    assert.strictEqual(voided.netRevenue, 0);
+
+    // Closed-period invoice INV0001 must be blocked by Closed Period lock
+    assert.throws(
+      () => store.cancelInvoice('INV0001', 'Closed period attempt'),
+      /CLOSED/,
+      'Closed accounting period must block invoice cancellation'
+    );
+
+    // Paid open-period invoice INV0951 must be blocked because cash receipt exists
+    store.addInvoice({
+      invoiceNo: 'INV0951',
+      customerId: 'C0001',
+      divisionIfNoJob: 'Civitas Fix',
+      invoiceDate: '2026-09-11',
+      termsDays: 7,
+      amountBeforeTax: 500,
+      cancelled: 'No'
+    });
+    store.addPayment({
+      paymentId: 'PAY0951',
+      paymentDate: '2026-09-11',
+      invoiceNo: 'INV0951',
+      amount: 500,
+      method: 'Mobile money',
+      reference: 'MOMO-951',
+      reconciliationStatus: 'Reconciled'
+    });
+    assert.throws(
+      () => store.cancelInvoice('INV0951', 'Should be blocked because cash is paid'),
+      /already has .* cash receipt/,
+      'Paid invoice must not be cancelled (must use Credit Note instead)'
+    );
+
+    // 4. Verify all 6 Accountant/GRA/NEIP CSV exports generate UTF-8 BOM & valid rows
+    const state = store.getState();
+    const mgmt = store.getManagementAccounts();
+    const csvMgmt = exportManagementAccountsCsv(state, mgmt);
+    const csvInv = exportInvoicesCsv(state);
+    const csvPay = exportPaymentsAndWhtCsv(state);
+    const csvExp = exportExpensesCsv(state);
+    const csvFund = exportFundingAndCapitalCsv(state);
+    const csvAudit = exportAuditLogCsv(state);
+
+    for (const csv of [csvMgmt, csvInv, csvPay, csvExp, csvFund, csvAudit]) {
+      assert.ok(csv.startsWith('\uFEFF'), 'CSV export must begin with UTF-8 BOM for Microsoft Excel compatibility');
+      assert.ok(csv.split('\r\n').length >= 2, 'CSV export must contain header + data rows');
+    }
+    assert.ok(csvMgmt.includes('NET FOUNDER EQUITY'));
+    assert.ok(csvPay.includes('GRA WHT Deducted at Source'));
+
+    // 5. Verify Property Watch printable PDF embeds Site Photos
+    const sampleInsp = {
+      inspectionId: 'IS0900',
+      propertyId: 'P0003',
+      inspectionDate: '2026-09-12',
+      inspector: 'Isaac Agya Koomson',
+      inspectionType: 'Scheduled Property Watch' as const,
+      roofAndCeiling: 'Good' as const,
+      plumbing: 'Good' as const,
+      electrical: 'Good' as const,
+      doorsLocksWindows: 'Good' as const,
+      dampAndPests: 'Good' as const,
+      compoundAndExterior: 'Good' as const,
+      observations: 'Perimeter gate and water tank verified intact.',
+      recommendations: 'No action needed.',
+      photoUrls: ['https://bkjhlivrqwluvkcgdmsx.supabase.co/storage/v1/object/sign/civitas-documents/photo1.jpg'],
+      reportStatus: 'Issued' as const
+    };
+    const html = renderPrintInspectionHtml(sampleInsp, state.properties[0], state.customers[0], state.settings);
+    assert.ok(html.includes('Photographic Site Evidence'), 'Inspection PDF must render Photographic Site Evidence gallery');
+    assert.ok(html.includes('photo1.jpg'), 'Inspection PDF must embed attached site photo URLs');
+
+    // 6. Verify all 6 Reconciliation Control Totals remain RECONCILED (0.00 diff)
+    const evaluation = store.getChecksEvaluation();
+    evaluation.controlTotals.forEach(t => {
+      assert.strictEqual(t.status, 'RECONCILED', `Control total ${t.name} must remain RECONCILED`);
+      assert.strictEqual(t.countOrValue, 0.00, `Difference for ${t.name} must remain 0.00`);
+    });
   });
 
 });

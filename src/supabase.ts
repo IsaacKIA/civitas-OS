@@ -301,11 +301,13 @@ export async function fetchCloudWorkspaceState(): Promise<{
 export async function pushCloudWorkspaceState(
   state: OpsDatabaseState,
   updatedBy: string,
-  nextVersion: number
+  nextVersion: number,
+  expectedCurrentVersion?: number
 ): Promise<{
   ok: boolean;
   updatedAt?: string;
   version?: number;
+  conflict?: boolean;
   needsAuth?: boolean;
   needsSchema?: boolean;
   error?: string;
@@ -328,22 +330,57 @@ export async function pushCloudWorkspaceState(
   const nowIso = new Date().toISOString();
 
   try {
-    const { data, error } = await client
-      .from('civitas_workspaces')
-      .upsert(
-        {
-          workspace_id: workspaceId,
+    let data: any = null;
+    let error: any = null;
+
+    // Optimistic Concurrency Lock: when updating an existing cloud version, ensure nobody else incremented it first
+    if (expectedCurrentVersion && expectedCurrentVersion > 0) {
+      const res = await client
+        .from('civitas_workspaces')
+        .update({
           company_name: state.settings.companyName || 'Civitas Estate & Maintenance',
           reporting_year: state.settings.reportingYear || 2026,
           state_json: state,
           version: nextVersion,
           updated_by: updatedBy,
           updated_at: nowIso
-        },
-        { onConflict: 'workspace_id' }
-      )
-      .select('version, updated_at')
-      .single();
+        })
+        .eq('workspace_id', workspaceId)
+        .eq('version', expectedCurrentVersion)
+        .select('version, updated_at')
+        .maybeSingle();
+
+      data = res.data;
+      error = res.error;
+
+      if (!error && !data) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Another staff member saved newer changes to the cloud. Refreshing latest state to prevent overwrite.'
+        };
+      }
+    } else {
+      const res = await client
+        .from('civitas_workspaces')
+        .upsert(
+          {
+            workspace_id: workspaceId,
+            company_name: state.settings.companyName || 'Civitas Estate & Maintenance',
+            reporting_year: state.settings.reportingYear || 2026,
+            state_json: state,
+            version: nextVersion,
+            updated_by: updatedBy,
+            updated_at: nowIso
+          },
+          { onConflict: 'workspace_id' }
+        )
+        .select('version, updated_at')
+        .single();
+
+      data = res.data;
+      error = res.error;
+    }
 
     if (error) {
       if (isMissingTableError(error) || isPermissionDeniedError(error)) {

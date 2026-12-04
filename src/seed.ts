@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   bankDetails: 'Bank details to be confirmed.',
   mobileMoneyDetails: 'MTN Mobile Money: +233 (0) 20 952 7426 (Civitas Estate)',
   currencySymbol: 'GH₵',
-  reportDateOverride: '2026-11-07',
+  reportDateOverride: '',
   reportingYear: 2026,
   openingCashBalance: 0,
   openingCashDate: '2026-01-01',

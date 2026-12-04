@@ -15,6 +15,16 @@ import {
   renderPrintMonthlyReportHtml,
   renderPrintInspectionHtml
 } from './reports.ts';
+import {
+  exportManagementAccountsCsv,
+  exportInvoicesCsv,
+  exportPaymentsAndWhtCsv,
+  exportExpensesCsv,
+  exportFundingAndCapitalCsv,
+  exportAuditLogCsv,
+  downloadCsvFile,
+  datedExportName
+} from './exports.ts';
 import type { Customer, Property, Enquiry, Quote, Job, Assignment, Contractor, Invoice, Payment, Expense, PropertyInspection, SystemUser, UserRole, UserDepartment, FundingLine, FundSourceType } from './types.ts';
 
 type ScreenMode = 'landing' | 'login' | 'dashboard';
@@ -56,6 +66,7 @@ class OpsApp {
   private selectedPrintDocKeys: Set<string> = new Set();
   private printDocFilter: 'all' | 'quote' | 'invoice' | 'receipt' | 'inspection' = 'all';
   private tableSearchQuery: string = '';
+  private mobileMenuOpen: boolean = false;
 
   private isLocalDevHost(): boolean {
     if (typeof window === 'undefined') return false;
@@ -116,6 +127,7 @@ class OpsApp {
 
   public setTab(tab: ActiveTab): void {
     this.currentTab = tab;
+    this.mobileMenuOpen = false;
     this.render();
   }
 
@@ -160,9 +172,10 @@ class OpsApp {
 
     this.mountEl.innerHTML = `
       <div class="dashboard-shell">
-        <!-- Left Sidebar Navigation (Role-Filtered) -->
-        <aside class="dashboard-sidebar">
-          <div class="sidebar-brand">
+        <div id="sidebarMobileBackdrop" class="sidebar-mobile-backdrop ${this.mobileMenuOpen ? 'mobile-open' : ''}"></div>
+        <!-- Left Sidebar Navigation (Role-Filtered & Mobile Slide-Over Drawer) -->
+        <aside id="dashboardSidebar" class="dashboard-sidebar ${this.mobileMenuOpen ? 'mobile-open' : ''}">
+          <div class="sidebar-brand" style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
             <div style="display: flex; align-items: center; gap: 10px;">
               <div style="width: 34px; height: 34px; border-radius: 8px; background: #ffffff; padding: 3px; display: flex; align-items: center; justify-content: center;">
                 <img src="/assets/logos/Civitas_Symbol_256.png" alt="Civitas" style="width: 100%; height: 100%; object-fit: contain;" />
@@ -176,6 +189,7 @@ class OpsApp {
                 </p>
               </div>
             </div>
+            <button type="button" id="btnMobileMenuClose" class="sidebar-mobile-close" aria-label="Close navigation">&times;</button>
           </div>
 
           <div style="flex: 1; overflow-y: auto; padding-bottom: 16px;">
@@ -276,9 +290,15 @@ class OpsApp {
               </div>
             </div>
             <div style="display: flex; gap: 8px;">
-              <button id="btnGoLanding" class="sidebar-footer-btn">
-                🏠 Home
-              </button>
+              ${opsStore.canCurrentUser('UPDATE_SETTINGS') ? `
+                <button id="btnOpenCompanySettings" class="sidebar-footer-btn" title="Company Profile, Bank Details, TIN &amp; Fiscal Controls">
+                  ⚙️ Settings
+                </button>
+              ` : `
+                <button id="btnGoLanding" class="sidebar-footer-btn">
+                  🏠 Home
+                </button>
+              `}
               <button id="btnLogout" class="sidebar-footer-btn-danger">
                 Sign Out
               </button>
@@ -291,6 +311,7 @@ class OpsApp {
           <!-- Clean Executive Topbar -->
           <header class="dashboard-topbar">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <button type="button" id="btnMobileMenuToggle" class="mobile-menu-btn" aria-label="Open menu">&#9776;</button>
               <span style="font-size: 16px; font-weight: 800; color: #043D33;">
                 ${this.getTabTitle(this.currentTab)}
               </span>
@@ -1054,9 +1075,14 @@ class OpsApp {
       </div>
 
       <!-- 5. System Activity Log -->
-      <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0 0 12px 0;">
-        5. Recent System Activity Log
-      </h2>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px 0;">
+        <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
+          5. Recent System Activity Log
+        </h2>
+        <button id="btnExportAuditCsv" class="btn-brand-outline" style="font-size: 11px; padding: 5px 12px;">
+          📊 Export Audit Trail (CSV)
+        </button>
+      </div>
       <div class="ops-table-container" style="margin-bottom: 32px;">
         <table class="ops-table">
           <thead>
@@ -1446,9 +1472,14 @@ class OpsApp {
             Reconciled from operational sub-ledgers (Invoices, Receipts, Assignments, Expenses, and Assets).
           </p>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 12px; border-radius: 6px; font-size: 11px;">
-          <span style="font-weight: 700; color: #075545;">GRA Tax Configuration:</span>
-          <span>Apply Tax: <strong>${state.settings.applyTax}</strong> (${Math.round((state.settings.taxRate || 0) * 100)}%)</span>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 12px; border-radius: 6px; font-size: 11px;">
+            <span style="font-weight: 700; color: #075545;">GRA Tax Configuration:</span>
+            <span>Apply Tax: <strong>${state.settings.applyTax}</strong> (${Math.round((state.settings.taxRate || 0) * 100)}%)</span>
+          </div>
+          <button id="btnExportMgmtCsv" class="btn-brand-outline" style="font-size: 12px; padding: 6px 12px; border-color: #075545; color: #075545; font-weight: 700;">
+            📊 Export 12-Month Accounts (Excel/CSV)
+          </button>
         </div>
       </div>
 
@@ -1606,6 +1637,11 @@ class OpsApp {
         </td>
         <td>${i.ageingBucket}</td>
         <td style="white-space: nowrap;">
+          ${i.cancelled !== 'Yes' && opsStore.canCurrentUser('MANAGE_INVOICES_PAYMENTS') ? `
+            <button class="btn-brand-outline btn-edit-inv" data-id="${i.invoiceNo}" style="padding: 3px 8px; font-size: 11px; color: #1d4ed8; border-color: rgba(29, 78, 216, 0.35); margin-right: 4px;" title="Edit invoice, issue Credit Note, or void">
+              Edit / Credit
+            </button>
+          ` : ''}
           <button class="btn-brand-outline btn-print-inv" data-id="${i.invoiceNo}" style="padding: 3px 8px; font-size: 11px;">
             Print / PDF
           </button>
@@ -1675,6 +1711,7 @@ class OpsApp {
           Invoices &amp; Receivables Register
         </h2>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="btnExportInvoicesCsv" class="btn-brand-outline" style="font-size: 11px; padding: 6px 10px;">📊 Export CSV</button>
           <button id="btnRunRetainerBilling" class="btn-brand-outline" style="border-color: #1d4ed8; color: #1d4ed8; font-weight: 700;" title="Auto-generate monthly recurring jobs, inspections &amp; invoices for active Civitas Care &amp; Property Watch retainers">⚡ Run Monthly Retainer Billing</button>
           <button id="btnUploadInvoiceQuick" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">📤 Upload Invoice</button>
           <button id="btnNewInvoice" class="btn-brand-primary">+ Create Invoice</button>
@@ -1707,7 +1744,8 @@ class OpsApp {
         <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
           Payments &amp; Cash Received Register (Cash &ne; Revenue)
         </h2>
-        <div style="display: flex; gap: 8px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="btnExportPaymentsCsv" class="btn-brand-outline" style="font-size: 11px; padding: 6px 10px;">📊 Export Receipts &amp; WHT (CSV)</button>
           <button id="btnUploadReceiptQuick" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">📤 Upload Receipt</button>
           <button id="btnNewPayment" class="btn-brand-primary">+ Record Payment</button>
         </div>
@@ -1754,6 +1792,11 @@ class OpsApp {
           <span class="ops-badge ${c.status === 'Active' ? 'badge-ok' : c.status === 'Closed' ? 'badge-attention' : 'badge-pending'}">
             ${c.status}
           </span>
+          ${opsStore.canCurrentUser('MANAGE_CUSTOMERS_QUOTES') ? `
+            <button class="btn-brand-outline btn-edit-cust" data-id="${c.customerId}" style="padding: 2px 7px; font-size: 10px; margin-left: 6px;">
+              Edit
+            </button>
+          ` : ''}
         </td>
       </tr>
     `).join('');
@@ -2211,7 +2254,10 @@ class OpsApp {
             Threshold: Expenses &gt; ${currency}${state.settings.spendingApprovalThreshold} require approval. Direct costs must carry a Job ID.
           </p>
         </div>
-        <button id="btnNewExpense" class="btn-brand-primary">+ Record Expense</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="btnExportExpensesCsv" class="btn-brand-outline" style="font-size: 12px; padding: 7px 12px;">📊 Export Expenses (CSV)</button>
+          <button id="btnNewExpense" class="btn-brand-primary">+ Record Expense</button>
+        </div>
       </div>
       <div class="ops-table-container">
         <table class="ops-table">
@@ -2384,9 +2430,12 @@ class OpsApp {
         </div>
       </div>
 
-      <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0 0 8px 0;">
-        1. Capital, Grants, Loans &amp; Founder Drawings Ledger
-      </h2>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px 0;">
+        <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
+          1. Capital, Grants, Loans &amp; Founder Drawings Ledger
+        </h2>
+        <button id="btnExportFundingCsv" class="btn-brand-outline" style="font-size: 11px; padding: 5px 12px;">📊 Export Capital &amp; Grant Ledger (CSV)</button>
+      </div>
       <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;">
         Planning scenarios (${currency}80,000 NEIP Grant Request &amp; ${currency}18,000 Pre-Funding Capital) are separated from actual settled cash movements.
       </p>
@@ -2957,6 +3006,63 @@ class OpsApp {
     document.getElementById('btnNewExpense')?.addEventListener('click', () => this.showNewExpenseModal());
     document.getElementById('btnNewAssignment')?.addEventListener('click', () => this.showNewAssignmentModal());
     document.getElementById('btnNewInspection')?.addEventListener('click', () => this.showNewInspectionModal());
+    // Mobile Drawer Toggle
+    const toggleMobileMenu = (open: boolean) => {
+      this.mobileMenuOpen = open;
+      document.getElementById('dashboardSidebar')?.classList.toggle('mobile-open', open);
+      document.getElementById('sidebarMobileBackdrop')?.classList.toggle('mobile-open', open);
+    };
+    document.getElementById('btnMobileMenuToggle')?.addEventListener('click', () => toggleMobileMenu(true));
+    document.getElementById('btnMobileMenuClose')?.addEventListener('click', () => toggleMobileMenu(false));
+    document.getElementById('sidebarMobileBackdrop')?.addEventListener('click', () => toggleMobileMenu(false));
+
+    // Company & Fiscal Settings Modal
+    document.getElementById('btnOpenCompanySettings')?.addEventListener('click', () => {
+      toggleMobileMenu(false);
+      this.showCompanySettingsModal();
+    });
+
+    // 1-Click Excel / CSV Exports (Accountant, GRA & NEIP Audit Pack)
+    document.getElementById('btnExportMgmtCsv')?.addEventListener('click', () => {
+      const csv = exportManagementAccountsCsv(opsStore.getState(), opsStore.getManagementAccounts());
+      downloadCsvFile(datedExportName('Management_Accounts'), csv);
+      this.showToast('Excel/CSV Exported', '12-Month Management Accounts downloaded.');
+    });
+    document.getElementById('btnExportInvoicesCsv')?.addEventListener('click', () => {
+      downloadCsvFile(datedExportName('Invoices_Receivables'), exportInvoicesCsv(opsStore.getState()));
+      this.showToast('Excel/CSV Exported', 'Invoices & Receivables Ageing register downloaded.');
+    });
+    document.getElementById('btnExportPaymentsCsv')?.addEventListener('click', () => {
+      downloadCsvFile(datedExportName('Receipts_GRA_WHT'), exportPaymentsAndWhtCsv(opsStore.getState()));
+      this.showToast('Excel/CSV Exported', 'Cash Receipts & 7.5% GRA WHT Schedule downloaded.');
+    });
+    document.getElementById('btnExportExpensesCsv')?.addEventListener('click', () => {
+      downloadCsvFile(datedExportName('Expenses_Grant_Spend'), exportExpensesCsv(opsStore.getState()));
+      this.showToast('Excel/CSV Exported', 'Expenses & Grant Utilisation register downloaded.');
+    });
+    document.getElementById('btnExportFundingCsv')?.addEventListener('click', () => {
+      downloadCsvFile(datedExportName('Capital_Grants_Loans'), exportFundingAndCapitalCsv(opsStore.getState()));
+      this.showToast('Excel/CSV Exported', 'Capital, Grants, Loans & Founder Drawings ledger downloaded.');
+    });
+    document.getElementById('btnExportAuditCsv')?.addEventListener('click', () => {
+      downloadCsvFile(datedExportName('Immutable_Audit_Trail'), exportAuditLogCsv(opsStore.getState()));
+      this.showToast('Excel/CSV Exported', 'Cryptographic Audit Trail exported for external review.');
+    });
+
+    // Inline Record Editing & Credit Notes / Voiding
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-edit-inv').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const invNo = btn.getAttribute('data-id');
+        if (invNo) this.showEditInvoiceModal(invNo);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-edit-cust').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const custId = btn.getAttribute('data-id');
+        if (custId) this.showEditCustomerModal(custId);
+      });
+    });
+
     document.getElementById('btnNewUser')?.addEventListener('click', () => this.showNewUserModal());
     document.getElementById('btnTopbarAddUser')?.addEventListener('click', () => this.showNewUserModal());
     document.getElementById('btnCloudSyncControl')?.addEventListener('click', () => this.showCloudSyncModal());
@@ -4456,14 +4562,20 @@ An official PDF condition report is available upon request. Thank you for choosi
               <textarea id="insRecommendations" rows="2" placeholder="Recommended preventive maintenance or urgent repairs..." style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box;"></textarea>
             </div>
 
+            <div style="margin-bottom: 12px;">
+              <label style="font-size: 12px; font-weight: 700; color: #475569;">Upload Site Inspection Photos (Private Supabase Storage — Embedded in Client PDF)</label>
+              <input type="file" id="insPhotoFiles" accept="image/*" multiple style="width: 100%; padding: 8px; border: 1px dashed #075545; border-radius: 6px; background: #f0fdf4; box-sizing: border-box; font-size: 12px;">
+              <div id="insPhotoStatus" style="font-size: 11px; color: #475569; margin-top: 4px;">Optional: Select 1–6 photos from phone or computer.</div>
+            </div>
+
             <div style="margin-bottom: 14px;">
-              <label style="font-size: 12px; font-weight: 700; color: #475569;">Photo Folder / Cloud Storage Link</label>
+              <label style="font-size: 12px; font-weight: 700; color: #475569;">Photo Folder / External Link (Optional)</label>
               <input type="text" id="insPhotos" placeholder="Google Drive / Dropbox link or internal storage reference" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box;">
             </div>
 
             <div style="display: flex; justify-content: flex-end; gap: 10px;">
               <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
-              <button type="submit" class="btn-brand-primary">Save Inspection Report</button>
+              <button type="submit" id="btnSaveInspectionSubmit" class="btn-brand-primary">Save Inspection Report</button>
             </div>
           </form>
         </div>
@@ -4471,11 +4583,45 @@ An official PDF condition report is available upon request. Thank you for choosi
     `;
 
     this.showModal(modalHtml, () => {
-      document.getElementById('formNewInspection')?.addEventListener('submit', (ev) => {
+      const fileInput = document.getElementById('insPhotoFiles') as HTMLInputElement | null;
+      const statusEl = document.getElementById('insPhotoStatus');
+      fileInput?.addEventListener('change', () => {
+        const count = fileInput.files?.length || 0;
+        if (statusEl) {
+          statusEl.textContent = count > 0 ? `${count} site photo(s) queued for private encrypted upload.` : 'Optional: Select 1–6 photos from phone or computer.';
+        }
+      });
+
+      document.getElementById('formNewInspection')?.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        const btn = document.getElementById('btnSaveInspectionSubmit') as HTMLButtonElement | null;
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Saving & Uploading Photos...';
+        }
+
+        const propId = (document.getElementById('insProperty') as HTMLSelectElement).value;
+        const uploadedUrls: string[] = [];
+        const uploadedPaths: string[] = [];
+
+        if (fileInput?.files && fileInput.files.length > 0 && !opsStore.isDemoMode()) {
+          const filesArr = Array.from(fileInput.files).slice(0, 6);
+          for (const f of filesArr) {
+            const up = await opsStore.uploadDocumentFile(f, {
+              docType: 'inspection_photo',
+              entityId: nextId,
+              partyName: propId
+            });
+            if (up.ok && up.signedUrl && up.storagePath) {
+              uploadedUrls.push(up.signedUrl);
+              uploadedPaths.push(up.storagePath);
+            }
+          }
+        }
+
         const ins: PropertyInspection = {
           inspectionId: nextId,
-          propertyId: (document.getElementById('insProperty') as HTMLSelectElement).value,
+          propertyId: propId,
           inspectionDate: (document.getElementById('insDate') as HTMLInputElement).value,
           inspector: (document.getElementById('insInspector') as HTMLInputElement).value,
           inspectionType: (document.getElementById('insType') as HTMLSelectElement).value as any,
@@ -4487,11 +4633,21 @@ An official PDF condition report is available upon request. Thank you for choosi
           compoundAndExterior: (document.getElementById('insCompound') as HTMLSelectElement).value as any,
           observations: (document.getElementById('insObservations') as HTMLTextAreaElement).value,
           recommendations: (document.getElementById('insRecommendations') as HTMLTextAreaElement).value,
-          photosFolderReference: (document.getElementById('insPhotos') as HTMLInputElement).value,
+          photosFolderReference:
+            (document.getElementById('insPhotos') as HTMLInputElement).value ||
+            (uploadedPaths.length > 0 ? `${uploadedPaths.length} site photo(s) archived in Supabase Storage` : ''),
+          photoUrls: uploadedUrls.length > 0 ? uploadedUrls : undefined,
+          photoStoragePaths: uploadedPaths.length > 0 ? uploadedPaths : undefined,
           reportStatus: 'Draft'
         };
         opsStore.addInspection(ins);
         this.closeModal();
+        this.showToast(
+          'Inspection Logged',
+          uploadedUrls.length > 0
+            ? `${nextId} saved with ${uploadedUrls.length} private site photo(s) attached to the PDF report.`
+            : `${nextId} saved to Property Watch register.`
+        );
       });
     });
   }
@@ -5259,6 +5415,285 @@ An official PDF condition report is available upon request. Thank you for choosi
     });
   }
 
+  private showCompanySettingsModal(): void {
+    const s = opsStore.getState().settings;
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 760px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">Company Profile &amp; Fiscal Control Settings</h3>
+          <p style="font-size: 12px; color: #64748b; margin: 0 0 14px 0;">Changes here immediately update all printed Quotations, Tax Invoices, Official Receipts, and Financial Controls.</p>
+          <form id="formCompanySettings">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Registered Company Name *</label>
+                <input type="text" id="setCompName" required value="${this.escapeHtml(s.companyName)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Tagline</label>
+                <input type="text" id="setTagline" value="${this.escapeHtml(s.tagline)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">RGD Business Registration No.</label>
+                <input type="text" id="setRegNo" value="${this.escapeHtml(s.businessRegNumber)}" placeholder="e.g. CS123456789" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">GRA Tax Identification No. (TIN)</label>
+                <input type="text" id="setTin" value="${this.escapeHtml(s.tin)}" placeholder="e.g. C00XXXXXXXX" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Official Phone</label>
+                <input type="text" id="setPhone" value="${this.escapeHtml(s.phone)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Official Email</label>
+                <input type="email" id="setEmail" value="${this.escapeHtml(s.email)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Office Address</label>
+                <input type="text" id="setAddress" value="${this.escapeHtml(s.address)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Corporate Bank Account Details (Printed on Tax Invoices)</label>
+                <input type="text" id="setBank" value="${this.escapeHtml(s.bankDetails)}" placeholder="e.g. Ecobank Ghana • East Legon Branch • Acc: 1441XXXXXXXXX • Civitas Estate Ltd" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">MTN Mobile Money / Merchant Details (Printed on Tax Invoices)</label>
+                <input type="text" id="setMomo" value="${this.escapeHtml(s.mobileMoneyDetails)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Reporting Year</label>
+                <input type="number" id="setYear" value="${s.reportingYear}" min="2024" max="2035" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Report Date Mode (Leave blank for Live Today)</label>
+                <input type="date" id="setReportDate" value="${this.escapeHtml(s.reportDateOverride || '')}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Opening Cash Balance (GH₵)</label>
+                <input type="number" id="setOpenCash" step="0.01" value="${s.openingCashBalance}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Minimum Cash Reserve (GH₵ — Protected from Drawings)</label>
+                <input type="number" id="setMinCash" step="0.01" value="${s.minimumCashReserve}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">CEO Expense Approval Threshold (GH₵)</label>
+                <input type="number" id="setSpendLimit" step="1" value="${s.spendingApprovalThreshold}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Default Invoice Terms (Days)</label>
+                <input type="number" id="setPayTerms" min="0" value="${s.defaultPaymentTermsDays}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Apply VAT / Output Tax on Invoices</label>
+                <select id="setApplyTax" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="No" ${s.applyTax === 'No' ? 'selected' : ''}>No (Non-VAT / Exempt)</option>
+                  <option value="Yes" ${s.applyTax === 'Yes' ? 'selected' : ''}>Yes (Apply GRA VAT Rate)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #334155;">Tax Rate (% e.g. 15 for 15%)</label>
+                <input type="number" id="setTaxRatePct" step="0.1" min="0" max="50" value="${roundMoney((s.taxRate || 0) * 100)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save Settings &amp; Sync</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formCompanySettings')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        try {
+          const taxPct = parseFloat((document.getElementById('setTaxRatePct') as HTMLInputElement).value) || 0;
+          opsStore.updateSettings({
+            companyName: (document.getElementById('setCompName') as HTMLInputElement).value.trim(),
+            tagline: (document.getElementById('setTagline') as HTMLInputElement).value.trim(),
+            businessRegNumber: (document.getElementById('setRegNo') as HTMLInputElement).value.trim(),
+            tin: (document.getElementById('setTin') as HTMLInputElement).value.trim(),
+            phone: (document.getElementById('setPhone') as HTMLInputElement).value.trim(),
+            email: (document.getElementById('setEmail') as HTMLInputElement).value.trim(),
+            address: (document.getElementById('setAddress') as HTMLInputElement).value.trim(),
+            bankDetails: (document.getElementById('setBank') as HTMLInputElement).value.trim(),
+            mobileMoneyDetails: (document.getElementById('setMomo') as HTMLInputElement).value.trim(),
+            reportingYear: parseInt((document.getElementById('setYear') as HTMLInputElement).value, 10) || 2026,
+            reportDateOverride: (document.getElementById('setReportDate') as HTMLInputElement).value.trim(),
+            openingCashBalance: parseFloat((document.getElementById('setOpenCash') as HTMLInputElement).value) || 0,
+            minimumCashReserve: parseFloat((document.getElementById('setMinCash') as HTMLInputElement).value) || 0,
+            spendingApprovalThreshold: parseFloat((document.getElementById('setSpendLimit') as HTMLInputElement).value) || 500,
+            defaultPaymentTermsDays: parseInt((document.getElementById('setPayTerms') as HTMLInputElement).value, 10) || 7,
+            applyTax: (document.getElementById('setApplyTax') as HTMLSelectElement).value as any,
+            taxRate: roundMoney(taxPct / 100)
+          });
+          this.closeModal();
+          this.showToast('Company Settings Updated', 'Profile, bank details, TIN, and fiscal thresholds saved & reconciled.');
+        } catch (err: any) {
+          alert(err?.message || 'Failed to update settings');
+        }
+      });
+    });
+  }
+
+  private showEditInvoiceModal(invoiceNo: string): void {
+    const inv = opsStore.getState().invoices.find(i => i.invoiceNo === invoiceNo);
+    if (!inv) return;
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 600px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">Manage Invoice ${inv.invoiceNo}</h3>
+          <p style="font-size: 12px; color: #64748b; margin: 0 0 14px 0;">
+            ${this.escapeHtml(inv.customerName)} &bull; Original: <strong>GH₵${inv.amountBeforeTax.toFixed(2)}</strong> &bull; Paid: <strong>GH₵${(inv.paymentsReceived || 0).toFixed(2)}</strong> &bull; Balance: <strong>GH₵${(inv.balance || 0).toFixed(2)}</strong>
+          </p>
+
+          <form id="formEditInvoice" style="margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0;">
+            <div style="font-size: 11px; font-weight: 800; color: #075545; text-transform: uppercase; margin-bottom: 8px;">1. Update Terms or Billing Notes</div>
+            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-bottom: 10px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Terms (Days)</label>
+                <input type="number" id="editInvTerms" value="${inv.termsDays ?? 7}" min="0" style="width: 100%; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Notes / Description</label>
+                <input type="text" id="editInvNotes" value="${this.escapeHtml(inv.notes || '')}" style="width: 100%; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <button type="submit" class="btn-brand-primary" style="font-size: 12px; padding: 7px 14px;">Save Invoice Details</button>
+          </form>
+
+          <form id="formCreditNote" style="margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0;">
+            <div style="font-size: 11px; font-weight: 800; color: #b45309; text-transform: uppercase; margin-bottom: 8px;">2. Issue Audited Credit Note (Reduces Revenue &amp; Balance)</div>
+            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-bottom: 10px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Credit Amount (GH₵)</label>
+                <input type="number" id="cnAmount" step="0.01" min="0.01" max="${inv.amountBeforeTax}" placeholder="0.00" style="width: 100%; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Reason for Credit Note *</label>
+                <input type="text" id="cnReason" placeholder="e.g. Service scope reduction / agreed goodwill adjustment" style="width: 100%; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <button type="submit" class="btn-brand-outline" style="font-size: 12px; padding: 7px 14px; border-color: #d97706; color: #b45309;">Issue Credit Note</button>
+          </form>
+
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <button type="button" id="btnVoidInvoiceAction" class="btn-brand-outline" style="font-size: 12px; padding: 7px 14px; color: #b91c1c; border-color: #fecaca;">
+              ✕ Void / Cancel Unpaid Invoice
+            </button>
+            <button type="button" id="btnModalCancel" class="btn-brand-outline">Close</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formEditInvoice')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        try {
+          opsStore.updateInvoice(invoiceNo, {
+            termsDays: parseInt((document.getElementById('editInvTerms') as HTMLInputElement).value, 10) || 7,
+            notes: (document.getElementById('editInvNotes') as HTMLInputElement).value.trim()
+          });
+          this.closeModal();
+          this.showToast('Invoice Updated', `${invoiceNo} updated and logged to immutable audit trail.`);
+        } catch (err: any) {
+          alert(err?.message || 'Failed to update invoice');
+        }
+      });
+
+      document.getElementById('formCreditNote')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        try {
+          const amt = parseFloat((document.getElementById('cnAmount') as HTMLInputElement).value) || 0;
+          const reason = (document.getElementById('cnReason') as HTMLInputElement).value.trim();
+          opsStore.issueInvoiceCreditNote(invoiceNo, amt, reason);
+          this.closeModal();
+          this.showToast('Credit Note Issued', `GH₵${amt.toFixed(2)} credited against ${invoiceNo}.`);
+        } catch (err: any) {
+          alert(err?.message || 'Could not issue credit note');
+        }
+      });
+
+      document.getElementById('btnVoidInvoiceAction')?.addEventListener('click', () => {
+        const reason = prompt(`Enter documented reason to VOID / CANCEL Invoice ${invoiceNo}:`);
+        if (!reason) return;
+        try {
+          opsStore.cancelInvoice(invoiceNo, reason);
+          this.closeModal();
+          this.showToast('Invoice Voided', `${invoiceNo} marked Cancelled and logged to audit trail.`);
+        } catch (err: any) {
+          alert(err?.message || 'Could not cancel invoice');
+        }
+      });
+    });
+  }
+
+  private showEditCustomerModal(customerId: string): void {
+    const cust = opsStore.getState().customers.find(c => c.customerId === customerId);
+    if (!cust) return;
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 560px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 14px 0;">Edit Customer (${cust.customerId})</h3>
+          <form id="formEditCustomer">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Customer Name *</label>
+                <input type="text" id="edCustName" required value="${this.escapeHtml(cust.customerName)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Phone *</label>
+                <input type="text" id="edCustPhone" required value="${this.escapeHtml(cust.phone)}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Email</label>
+                <input type="email" id="edCustEmail" value="${this.escapeHtml(cust.email || '')}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Category</label>
+                <select id="edCustCat" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Homeowner', 'Tenant', 'Landlord', 'Short-let operator', 'Property manager', 'Small business', 'Diaspora owner'].map(cat => `<option value="${cat}" ${cust.category === cat ? 'selected' : ''}>${cat}</option>`).join('')}
+                </select>
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11px; font-weight: 700; color: #475569;">Feedback / Account Notes</label>
+                <input type="text" id="edCustNotes" value="${this.escapeHtml(cust.feedbackNotes || '')}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formEditCustomer')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        try {
+          opsStore.updateCustomer(customerId, {
+            customerName: (document.getElementById('edCustName') as HTMLInputElement).value.trim(),
+            phone: (document.getElementById('edCustPhone') as HTMLInputElement).value.trim(),
+            email: (document.getElementById('edCustEmail') as HTMLInputElement).value.trim(),
+            category: (document.getElementById('edCustCat') as HTMLSelectElement).value as any,
+            feedbackNotes: (document.getElementById('edCustNotes') as HTMLInputElement).value.trim()
+          });
+          this.closeModal();
+          this.showToast('Customer Updated', `${customerId} profile changes saved.`);
+        } catch (err: any) {
+          alert(err?.message || 'Failed to update customer');
+        }
+      });
+    });
+  }
+
   private showCloudSyncModal(): void {
     const cs = opsStore.getCloudSyncState();
     const statusBadgeClass =
@@ -5336,7 +5771,7 @@ An official PDF condition report is available upon request. Thank you for choosi
       });
 
       document.getElementById('btnCloudForcePush')?.addEventListener('click', async () => {
-        const res = await opsStore.syncNowWithCloud('push');
+        const res = await opsStore.syncNowWithCloud('force_push');
         this.closeModal();
         this.showToast(
           res.status === 'synced' ? 'Cloud Backup Pushed' : 'Cloud Push Status',

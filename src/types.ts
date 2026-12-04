@@ -275,6 +275,8 @@ export interface Job {
   completionDate?: string;
   qualityResult?: QualityResult;
   evidenceReference?: string;
+  photoUrls?: string[];
+  photoStoragePaths?: string[];
   customerRating?: number; // 1 to 5
   reworkOrComplaint?: YesNo;
   complaintNote?: string;
@@ -842,6 +844,8 @@ export interface PropertyInspection {
   observations?: string;
   recommendations?: string;
   photosFolderReference?: string;
+  photoUrls?: string[];
+  photoStoragePaths?: string[];
   reportStatus: ReportStatus;
   nextInspectionDue?: string;
   // Calculated:

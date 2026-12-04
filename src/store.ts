@@ -258,7 +258,7 @@ export class OpsStore {
   public async uploadDocumentFile(
     file: File,
     meta: { docType: string; entityId?: string; partyName?: string }
-  ): Promise<{ ok: boolean; publicUrl?: string; storagePath?: string; error?: string }> {
+  ): Promise<{ ok: boolean; publicUrl?: string; signedUrl?: string; storagePath?: string; error?: string }> {
     if (this.isDemoSandbox) {
       return { ok: false, error: 'Cloud file storage is paused in Demo Sandbox mode.' };
     }
@@ -497,7 +497,7 @@ export class OpsStore {
     }, 450);
   }
 
-  public async syncNowWithCloud(mode: 'auto' | 'push' | 'pull' = 'auto'): Promise<CloudSyncState> {
+  public async syncNowWithCloud(mode: 'auto' | 'push' | 'pull' | 'force_push' = 'auto'): Promise<CloudSyncState> {
     if (typeof window === 'undefined' || this.cloudSync.provider !== 'supabase') {
       return this.getCloudSyncState();
     }
@@ -508,10 +508,12 @@ export class OpsStore {
     this.cloudSync = { ...this.cloudSync, status: 'syncing', message: 'Syncing with Supabase...' };
     this.notify();
 
-    if (mode === 'push') {
-      const nextVersion = (this.cloudSync.cloudVersion || 0) + 1;
+    if (mode === 'push' || mode === 'force_push') {
+      const currentVer = this.cloudSync.cloudVersion || 0;
+      const nextVersion = currentVer + 1;
       const actor = this.getActorLabel();
-      const pushRes = await pushCloudWorkspaceState(this.state, actor, nextVersion);
+      const expectedVer = mode === 'force_push' ? undefined : (currentVer > 0 ? currentVer : undefined);
+      const pushRes = await pushCloudWorkspaceState(this.state, actor, nextVersion, expectedVer);
       if (pushRes.ok) {
         this.cloudSync = {
           ...this.cloudSync,
@@ -522,6 +524,15 @@ export class OpsStore {
           message: 'All ledgers synced to Supabase Cloud'
         };
         this.ensureRealtimeSubscription();
+      } else if (pushRes.conflict) {
+        // Concurrent update detected from another device: pull authoritative cloud snapshot instead of clobbering
+        this.cloudSync = {
+          ...this.cloudSync,
+          status: 'error',
+          message: pushRes.error || 'Concurrent edit conflict detected. Pulled latest cloud version.'
+        };
+        this.notify();
+        return this.syncNowWithCloud('pull');
       } else if (pushRes.needsAuth) {
         this.cloudSync = {
           ...this.cloudSync,
@@ -1282,6 +1293,104 @@ export class OpsStore {
       this.recalculateAll();
       this.saveToStorage();
     }
+  }
+
+  /**
+   * Issues an audited Credit Note against an invoice (reduces Net Revenue & Receivables cleanly).
+   * Strictly enforces open accounting period and caps credit note at original invoiced amount.
+   */
+  public issueInvoiceCreditNote(
+    invoiceNo: string,
+    creditAmount: number,
+    reason: string,
+    actor = 'Founder/CEO'
+  ): Invoice {
+    this.enforcePermission('MANAGE_INVOICES_PAYMENTS');
+    const idx = this.state.invoices.findIndex(i => i.invoiceNo === invoiceNo);
+    if (idx < 0) throw new Error(`Invoice ${invoiceNo} not found.`);
+    const inv = this.state.invoices[idx];
+    this.assertPeriodOpen(inv.invoiceDate, 'Invoice Credit Note');
+    if (inv.cancelled === 'Yes') {
+      throw new Error(`Cannot issue a credit note on cancelled Invoice ${invoiceNo}.`);
+    }
+    const cleanAmt = roundMoney(creditAmount);
+    if (cleanAmt <= 0 || cleanAmt > inv.amountBeforeTax) {
+      throw new Error(`Credit note amount (GH₵${cleanAmt.toFixed(2)}) must be between GH₵0.01 and GH₵${inv.amountBeforeTax.toFixed(2)}.`);
+    }
+    if (!reason || reason.trim().length < 4) {
+      throw new Error('A documented business reason is required to issue a Credit Note.');
+    }
+
+    const prevCredit = inv.creditNoteAmount || 0;
+    const totalCredit = roundMoney(prevCredit + cleanAmt);
+    if (totalCredit > inv.amountBeforeTax) {
+      throw new Error(`Cumulative credit notes (GH₵${totalCredit.toFixed(2)}) cannot exceed the invoice amount (GH₵${inv.amountBeforeTax.toFixed(2)}).`);
+    }
+
+    const noteLine = `[Credit Note GH₵${cleanAmt.toFixed(2)}: ${reason.trim()}]`;
+    this.state.invoices[idx] = {
+      ...inv,
+      creditNoteAmount: totalCredit,
+      notes: inv.notes ? `${inv.notes} • ${noteLine}` : noteLine
+    };
+    this.logAction(
+      'UPDATE',
+      'Invoice',
+      invoiceNo,
+      this.getActorLabel(actor),
+      `Issued Credit Note of GH₵${cleanAmt.toFixed(2)} — ${reason.trim()}`,
+      {
+        previousValue: JSON.stringify({ creditNoteAmount: prevCredit }),
+        newValue: JSON.stringify({ creditNoteAmount: totalCredit }),
+        reason: reason.trim()
+      }
+    );
+    this.recalculateAll();
+    this.saveToStorage();
+    return this.state.invoices[idx];
+  }
+
+  /**
+   * Cancels / voids an unpaid invoice with full audit trail.
+   * Blocks cancellation if customer cash receipts are already linked (IFRS: use Credit Note instead).
+   */
+  public cancelInvoice(invoiceNo: string, reason: string, actor = 'Founder/CEO'): Invoice {
+    this.enforcePermission('MANAGE_INVOICES_PAYMENTS');
+    const idx = this.state.invoices.findIndex(i => i.invoiceNo === invoiceNo);
+    if (idx < 0) throw new Error(`Invoice ${invoiceNo} not found.`);
+    const inv = this.state.invoices[idx];
+    this.assertPeriodOpen(inv.invoiceDate, 'Invoice Cancellation');
+
+    const linkedPayments = this.state.payments.filter(p => p.invoiceNo === invoiceNo);
+    if (linkedPayments.length > 0) {
+      throw new Error(
+        `Accounting Control Block: Invoice ${invoiceNo} already has ${linkedPayments.length} cash receipt(s) recorded. Issue a Credit Note instead of cancelling.`
+      );
+    }
+    if (!reason || reason.trim().length < 4) {
+      throw new Error('A documented reason is required to cancel/void an invoice.');
+    }
+
+    this.state.invoices[idx] = {
+      ...inv,
+      cancelled: 'Yes',
+      notes: inv.notes ? `${inv.notes} • [VOIDED: ${reason.trim()}]` : `[VOIDED: ${reason.trim()}]`
+    };
+    this.logAction(
+      'UPDATE',
+      'Invoice',
+      invoiceNo,
+      this.getActorLabel(actor),
+      `Cancelled/Voided Invoice ${invoiceNo} — ${reason.trim()}`,
+      {
+        previousValue: JSON.stringify({ cancelled: inv.cancelled || 'No' }),
+        newValue: JSON.stringify({ cancelled: 'Yes' }),
+        reason: reason.trim()
+      }
+    );
+    this.recalculateAll();
+    this.saveToStorage();
+    return this.state.invoices[idx];
   }
 
   public addPayment(

@@ -439,6 +439,20 @@ export function renderPrintInspectionHtml(
         <span>Next Inspection Due: <strong>${inspection.nextInspectionDue || 'To be scheduled'}</strong></span>
       </div>
 
+      ${Array.isArray(inspection.photoUrls) && inspection.photoUrls.length > 0 ? `
+        <div style="margin-bottom: 24px;">
+          <h4 style="font-size: 12px; text-transform: uppercase; color: #075545; font-weight: 700; margin: 0 0 10px 0;">Photographic Site Evidence (${inspection.photoUrls.length} Verified Photo${inspection.photoUrls.length === 1 ? '' : 's'})</h4>
+          <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+            ${inspection.photoUrls.map((url, idx) => `
+              <div style="border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; background: #f8fafc;">
+                <img src="${url}" alt="Site Photo ${idx + 1}" style="width: 100%; height: 210px; object-fit: cover; display: block;" />
+                <div style="padding: 6px 10px; font-size: 11px; color: #475569; font-weight: 600;">Photo #${idx + 1} &bull; ${inspection.inspectionDate}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
       <!-- Mandatory Legal Disclaimer -->
       <div style="background: #FAF8F4; border-left: 4px solid #E4693F; padding: 12px 16px; font-size: 11px; color: #64748b; line-height: 1.5;">
         <strong>Important Notice:</strong> This is a property condition report based on a visual walk-through on the date shown. It is not a security guarding, live surveillance, insurance, or structural engineering service. Civitas Estate & Maintenance accepts no liability for unobservable internal structural defects.
