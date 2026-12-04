@@ -1046,4 +1046,102 @@ describe('Civitas Operations & Financial Control System — Version 2.1 Suite', 
     });
   });
 
+  it('Equipment/Asset Registration with Auto-Capex, Maintenance, Contractor Onboarding & Governance Registers stay 100% reconciled', () => {
+    const store = new OpsStore();
+    store.loadState(createDemoState());
+    store.authenticateUser('admin@civitasestate.com', '2026');
+
+    // 1. Register a new GH₵4,800 Pressure Washer with auto-linked Capex Expense (4-year life = GH₵100/mo depreciation)
+    const assetRes = store.addAssetWithCapex(
+      {
+        assetId: 'AS0050',
+        description: 'Karcher HD 5/15 Commercial Pressure Washer',
+        assetCategory: 'Cleaning equipment',
+        purchaseDate: '2026-09-05',
+        supplier: 'ToolBox Ghana',
+        purchaseCost: 4800,
+        fundingSource: 'NEIP funding',
+        grantCategory: 'Equipment and tools',
+        serialNumber: 'KAR-2026-881',
+        custodian: 'Operations Store (Accra)',
+        condition: 'Good',
+        depreciationMethod: 'Straight-line',
+        usefulLifeYears: 4,
+        residualValue: 0,
+        status: 'In use'
+      },
+      {
+        autoPostCapexExpense: true,
+        paymentMethod: 'Bank transfer',
+        paymentReference: 'KAR-2026-881',
+        paymentStatus: 'Paid'
+      }
+    );
+
+    assert.ok(assetRes.expenseId, 'Auto-linked Capex Expense ID must be generated');
+    assert.strictEqual(assetRes.asset.monthlyDepreciation, 100, 'Straight-line depreciation must equal 4800 / 48 = 100/mo');
+    assert.strictEqual(assetRes.asset.expenseLinkFlag, '', 'Asset must have zero expenseLinkFlag warning');
+
+    // 2. Log Equipment Maintenance
+    store.addMaintenanceLog({
+      logId: 'MT0050',
+      assetId: 'AS0050',
+      maintenanceDate: '2026-10-05',
+      type: 'Service',
+      description: 'Nozzle check and pump oil replacement',
+      cost: 120,
+      performedBy: 'Accra Tool Service'
+    });
+    assert.ok(store.getState().maintenance.some(m => m.logId === 'MT0050'));
+
+    // 3. Register a new Field Professional and verify eligibility calculation
+    store.addContractor({
+      contractorId: 'W0050',
+      contractorName: 'Samuel Boateng',
+      workerType: 'Independent contractor',
+      trade: 'Electrician',
+      phone: '+233 24 888 9900',
+      vettingStatus: 'Verified',
+      trainingStatus: 'Safety orientation done',
+      agreedRate: 180,
+      rateBasis: 'Per day',
+      status: 'Active'
+    });
+    const addedCtr = store.getState().contractors.find(c => c.contractorId === 'W0050')!;
+    assert.strictEqual(addedCtr.eligibility, 'Eligible');
+
+    // 4. Register a Risk, update a Compliance item, and log an Incident
+    store.addRisk({
+      riskId: 'RK0050',
+      lastReviewed: '2026-09-10',
+      category: 'Operational',
+      riskDescription: 'Heavy rain delaying outdoor pressure washing',
+      probability: 3,
+      impact: 2,
+      mitigation: 'Maintain 24h flexible rescheduling window',
+      owner: 'Isaac Agya Koomson',
+      status: 'Open'
+    });
+    store.updateCompliance('CP0001', { status: 'Valid', notes: 'RGD Cert CS123456 on file' });
+    store.addIncident({
+      incidentId: 'IN0050',
+      incidentDate: '2026-09-15',
+      type: 'Near miss',
+      severity: 'Low',
+      description: 'Slippery tile during deep clean — wet-floor cones deployed',
+      reportedBy: 'Isaac Agya Koomson',
+      status: 'Open'
+    });
+
+    assert.strictEqual(store.getState().compliance.find(c => c.itemId === 'CP0001')?.status, 'Valid');
+    assert.ok(store.getState().incidents.some(i => i.incidentId === 'IN0050'));
+
+    // 5. Verify all 6 Reconciliation Control Totals remain RECONCILED (0.00 diff)
+    const evaluation = store.getChecksEvaluation();
+    evaluation.controlTotals.forEach(t => {
+      assert.strictEqual(t.status, 'RECONCILED', `Control total ${t.name} must remain RECONCILED`);
+      assert.strictEqual(t.countOrValue, 0.00, `Difference for ${t.name} must remain 0.00`);
+    });
+  });
+
 });

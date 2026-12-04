@@ -1813,10 +1813,110 @@ export class OpsStore {
   // Assets & Maintenance
   public addAsset(a: Asset, actor = 'Founder/CEO'): void {
     this.enforcePermission('MANAGE_ASSETS');
+    if (this.state.assets.some(x => x.assetId === a.assetId)) {
+      throw new Error(`Duplicate Asset ID: ${a.assetId} already exists.`);
+    }
     this.state.assets.push(a);
-    this.logAction('CREATE', 'Asset', a.assetId, actor, a.description);
+    this.logAction('CREATE', 'Asset', a.assetId, actor, `${a.description} (GH₵${a.purchaseCost.toFixed(2)})`);
     this.recalculateAll();
     this.saveToStorage();
+  }
+
+  /**
+   * Registers a new Equipment / Fixed Asset and optionally auto-posts the linked
+   * Capital Expenditure (Capex) voucher so Cash Flow, Grant Utilisation, and
+   * Control Check expenseLinkFlag remain 100% reconciled.
+   */
+  public addAssetWithCapex(
+    a: Asset,
+    options?: {
+      autoPostCapexExpense?: boolean;
+      paymentMethod?: PayMethod;
+      paymentReference?: string;
+      paymentStatus?: 'Paid' | 'Unpaid';
+    },
+    actor = 'Founder/CEO'
+  ): { asset: Asset; expenseId?: string } {
+    this.enforcePermission('MANAGE_ASSETS');
+    if (this.state.assets.some(x => x.assetId === a.assetId)) {
+      throw new Error(`Duplicate Asset ID: ${a.assetId} already exists.`);
+    }
+    if (a.purchaseCost < 0) {
+      throw new Error('Equipment purchase cost cannot be negative.');
+    }
+
+    let linkedExpenseId = a.expenseId;
+    const shouldCreateExp = Boolean(options?.autoPostCapexExpense) && !linkedExpenseId && a.purchaseCost > 0;
+
+    if (shouldCreateExp) {
+      this.assertPeriodOpen(a.purchaseDate, 'Equipment Capex Purchase');
+      const expId = this.nextExpenseId();
+      const refCode = (options?.paymentReference || a.serialNumber || `CAPEX-${a.assetId}`).trim();
+      const isCEO = this.currentUser?.role === 'Founder / CEO' || (!this.currentUser && !this.strictSecurityMode);
+      const needsApproval = a.purchaseCost > this.state.settings.spendingApprovalThreshold;
+      const approvalStatus = !needsApproval ? 'Not required' : isCEO ? 'Approved' : 'Pending';
+      const payStatus = approvalStatus === 'Pending' ? 'Unpaid' : (options?.paymentStatus || 'Paid');
+
+      const capexExpense: Expense = {
+        expenseId: expId,
+        expenseDate: a.purchaseDate,
+        supplier: a.supplier || 'Equipment Vendor',
+        supplierReference: refCode,
+        category: 'Equipment (capital)',
+        division: 'Shared overhead',
+        amount: roundMoney(a.purchaseCost),
+        paymentMethod: options?.paymentMethod || 'Bank transfer',
+        paymentStatus: payStatus,
+        paidDate: payStatus === 'Paid' ? a.purchaseDate : undefined,
+        paymentReference: payStatus === 'Paid' ? refCode : undefined,
+        approvalStatus,
+        approvedBy: approvalStatus === 'Approved' ? this.getActorLabel(actor) : undefined,
+        approvedAt: approvalStatus === 'Approved' ? new Date().toISOString() : undefined,
+        submittedBy: this.getActorLabel(actor),
+        submittedAt: new Date().toISOString(),
+        evidenceReference: refCode,
+        fundingSource: a.fundingSource || 'Operations (customer receipts)',
+        grantCategory:
+          a.fundingSource === 'NEIP funding'
+            ? (a.grantCategory || 'Equipment and tools')
+            : a.grantCategory,
+        notes: `Capital Equipment Acquisition linked to Asset ${a.assetId}: ${a.description}`
+      };
+
+      this.state.expenses.push(capexExpense);
+      this.logAction(
+        'CREATE',
+        'Expense',
+        expId,
+        this.getActorLabel(actor),
+        `Auto-linked Capex for Asset ${a.assetId} (${a.description}) — GH₵${a.purchaseCost.toFixed(2)}`
+      );
+      linkedExpenseId = expId;
+    }
+
+    const assetRecord: Asset = {
+      ...a,
+      expenseId: linkedExpenseId,
+      usefulLifeYears: a.usefulLifeYears || this.state.settings.defaultUsefulLifeYears || 4,
+      residualValue: a.residualValue ?? 0,
+      depreciationMethod: a.depreciationMethod || (a.purchaseCost >= this.state.settings.capitalThreshold ? 'Straight-line' : 'None')
+    };
+
+    this.state.assets.push(assetRecord);
+    this.logAction(
+      'CREATE',
+      'Asset',
+      assetRecord.assetId,
+      this.getActorLabel(actor),
+      `${assetRecord.description} (${assetRecord.assetCategory}) — GH₵${assetRecord.purchaseCost.toFixed(2)}${linkedExpenseId ? ` [Linked ${linkedExpenseId}]` : ''}`
+    );
+    this.recalculateAll();
+    this.saveToStorage();
+
+    return {
+      asset: this.state.assets.find(x => x.assetId === assetRecord.assetId)!,
+      expenseId: linkedExpenseId
+    };
   }
 
   public updateAsset(id: string, partial: Partial<Asset>, actor = 'Founder/CEO'): void {

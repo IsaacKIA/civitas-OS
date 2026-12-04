@@ -25,7 +25,7 @@ import {
   downloadCsvFile,
   datedExportName
 } from './exports.ts';
-import type { Customer, Property, Enquiry, Quote, Job, Assignment, Contractor, Invoice, Payment, Expense, PropertyInspection, SystemUser, UserRole, UserDepartment, FundingLine, FundSourceType } from './types.ts';
+import type { Customer, Property, Enquiry, Quote, Job, Assignment, Contractor, Invoice, Payment, Expense, PropertyInspection, SystemUser, UserRole, UserDepartment, FundingLine, FundSourceType, Asset, MaintenanceLog, RiskItem, ComplianceItem, Incident } from './types.ts';
 
 type ScreenMode = 'landing' | 'login' | 'dashboard';
 
@@ -1849,11 +1849,14 @@ class OpsApp {
 
     return `
       <!-- Customers Section -->
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
         <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
           Customer Register (One row per client)
         </h2>
-        <button id="btnNewCustomer" class="btn-brand-primary">+ Add New Customer</button>
+        <div style="display: flex; gap: 8px;">
+          <button id="btnNewProperty" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">+ Add Property</button>
+          <button id="btnNewCustomer" class="btn-brand-primary">+ Add New Customer</button>
+        </div>
       </div>
       <div class="ops-table-container" style="margin-bottom: 32px;">
         <table class="ops-table">
@@ -1953,6 +1956,11 @@ class OpsApp {
         </td>
         <td style="white-space: nowrap;">
           ${j.overdueFlag ? `<span class="ops-badge badge-attention">Overdue</span>` : ''}
+          ${opsStore.canCurrentUser('MANAGE_JOBS_ASSIGNMENTS') ? `
+            <button class="btn-brand-outline btn-edit-job" data-id="${j.jobId}" style="padding: 2px 7px; font-size: 10px; margin-right: 4px;">
+              Edit
+            </button>
+          ` : ''}
           ${!['Invoiced', 'Paid', 'Closed', 'Cancelled'].includes(j.status) ? `
             <button class="btn-brand-primary btn-complete-job-invoice" data-id="${j.jobId}" style="padding: 2px 8px; font-size: 10px;">
               ✓ Complete &amp; Invoice
@@ -2045,7 +2053,10 @@ class OpsApp {
             Periodic walkthroughs, condition scoring, and photo records for diaspora owners and landlords.
           </p>
         </div>
-        <button id="btnNewInspection" class="btn-brand-primary">+ Log Inspection</button>
+        <div style="display: flex; gap: 8px;">
+          <button id="btnNewPropertyOps" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">+ Add Property</button>
+          <button id="btnNewInspection" class="btn-brand-primary">+ Log Inspection</button>
+        </div>
       </div>
       <div class="ops-table-container" style="margin-bottom: 32px;">
         <table class="ops-table">
@@ -2112,7 +2123,14 @@ class OpsApp {
         </td>
         <td>${c.trainingStatus}</td>
         <td style="text-align: right;">${currency}${c.agreedRate || 0} (${c.rateBasis || 'Per day'})</td>
-        <td><span class="ops-badge ${c.eligibility === 'Eligible' ? 'badge-ok' : 'badge-attention'}">${c.eligibility}</span></td>
+        <td style="white-space: nowrap;">
+          <span class="ops-badge ${c.eligibility === 'Eligible' ? 'badge-ok' : 'badge-attention'}">${c.eligibility}</span>
+          ${opsStore.canCurrentUser('MANAGE_JOBS_ASSIGNMENTS') ? `
+            <button class="btn-brand-outline btn-edit-contractor" data-id="${c.contractorId}" style="padding: 2px 7px; font-size: 10px; margin-left: 6px;">
+              Edit / Verify
+            </button>
+          ` : ''}
+        </td>
       </tr>
     `).join('');
 
@@ -2494,39 +2512,95 @@ class OpsApp {
   // TAB 9: ASSETS & DEPRECIATION
   // ==========================================
   private renderAssetsTab(state: OpsDatabaseState, currency: string): string {
+    const totalCost = roundMoney(state.assets.reduce((s, a) => s + (a.purchaseCost || 0), 0));
+    const totalAccumDepr = roundMoney(state.assets.reduce((s, a) => s + (a.accumulatedDepreciation || 0), 0));
+    const totalNBV = roundMoney(state.assets.reduce((s, a) => s + (a.netBookValue ?? a.purchaseCost ?? 0), 0));
+    const totalMaintCost = roundMoney((state.maintenance || []).reduce((s, m) => s + (m.cost || 0), 0));
+
     const assetRowsHtml = state.assets.map(a => `
       <tr>
         <td style="font-weight: 700; color: #075545;">${a.assetId}</td>
-        <td style="font-weight: 600;">${a.description}</td>
+        <td>
+          <div style="font-weight: 600;">${this.escapeHtml(a.description)}</div>
+          <div style="font-size: 10.5px; color: #64748b;">${a.serialNumber ? `SN: ${this.escapeHtml(a.serialNumber)} &bull; ` : ''}${a.expenseId ? `Capex: ${a.expenseId}` : '<span style="color:#b45309;">Pre-existing / No Expense Link</span>'}</div>
+        </td>
         <td>${a.assetCategory}</td>
         <td>${a.purchaseDate}</td>
         <td style="text-align: right; font-weight: 700;">${currency}${a.purchaseCost.toFixed(2)}</td>
-        <td>${a.custodian || 'N/A'}</td>
-        <td style="text-align: center;">${a.condition}</td>
+        <td>${this.escapeHtml(a.custodian || 'Operations Store')}</td>
+        <td style="text-align: center;">
+          <span class="ops-badge ${a.condition === 'Good' ? 'badge-ok' : a.condition === 'Fair' ? 'badge-pending' : 'badge-attention'}">${a.condition}</span>
+        </td>
         <td style="text-align: right;">${currency}${roundMoney(a.monthlyDepreciation || 0).toFixed(2)}</td>
         <td style="text-align: right; color: #b91c1c;">${currency}${roundMoney(a.accumulatedDepreciation || 0).toFixed(2)}</td>
-        <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${roundMoney(a.netBookValue || a.purchaseCost).toFixed(2)}</td>
+        <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${roundMoney(a.netBookValue ?? a.purchaseCost).toFixed(2)}</td>
+        <td style="white-space: nowrap;">
+          ${opsStore.canCurrentUser('MANAGE_ASSETS') ? `
+            <button class="btn-brand-outline btn-edit-asset" data-id="${a.assetId}" style="padding: 2px 7px; font-size: 10px;">Edit</button>
+            <button class="btn-brand-outline btn-maint-asset" data-id="${a.assetId}" style="padding: 2px 7px; font-size: 10px; margin-left: 4px; color: #075545;">🔧 Service</button>
+          ` : ''}
+        </td>
+      </tr>
+    `).join('');
+
+    const maintRowsHtml = (state.maintenance || []).map(m => `
+      <tr>
+        <td style="font-weight: 700; color: #075545;">${m.logId}</td>
+        <td>${m.maintenanceDate}</td>
+        <td style="font-weight: 600;">${m.assetId} &bull; ${this.escapeHtml(m.assetDescription || '')}</td>
+        <td><span class="ops-badge badge-pending">${m.type}</span></td>
+        <td>${this.escapeHtml(m.description)}</td>
+        <td style="text-align: right; font-weight: 700;">${currency}${roundMoney(m.cost || 0).toFixed(2)}</td>
+        <td>${this.escapeHtml(m.performedBy || '-')}</td>
+        <td>${m.nextDueDate || '-'}</td>
       </tr>
     `).join('');
 
     return `
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <!-- Asset Summary KPIs -->
+      <div class="ops-kpi-grid" style="margin-bottom: 20px;">
+        <div class="ops-card">
+          <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0 0 4px 0;">Registered Equipment (${state.assets.length})</p>
+          <h3 style="font-size: 20px; font-weight: 800; color: #075545; margin: 0;">${currency}${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}</h3>
+          <p style="font-size: 11px; color: #64748b; margin: 4px 0 0 0;">Historical acquisition cost</p>
+        </div>
+        <div class="ops-card">
+          <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0 0 4px 0;">Accumulated Depreciation</p>
+          <h3 style="font-size: 20px; font-weight: 800; color: #b91c1c; margin: 0;">&minus;${currency}${totalAccumDepr.toLocaleString('en-US', { minimumFractionDigits: 2 })}</h3>
+          <p style="font-size: 11px; color: #64748b; margin: 4px 0 0 0;">Straight-line over useful life</p>
+        </div>
+        <div class="ops-card" style="background: #f0fdf4; border-color: #bbf7d0;">
+          <p style="font-size: 11px; text-transform: uppercase; color: #075545; font-weight: 700; margin: 0 0 4px 0;">Net Book Value (Balance Sheet)</p>
+          <h3 style="font-size: 20px; font-weight: 800; color: #15803d; margin: 0;">${currency}${totalNBV.toLocaleString('en-US', { minimumFractionDigits: 2 })}</h3>
+          <p style="font-size: 11px; color: #166534; margin: 4px 0 0 0;">Current carrying value of tools &amp; plant</p>
+        </div>
+        <div class="ops-card">
+          <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0 0 4px 0;">Servicing &amp; Maintenance</p>
+          <h3 style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 0;">${(state.maintenance || []).length} Log${(state.maintenance || []).length === 1 ? '' : 's'}</h3>
+          <p style="font-size: 11px; color: #64748b; margin: 4px 0 0 0;">Total upkeep: ${currency}${totalMaintCost.toFixed(2)}</p>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
         <div>
           <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
             Equipment &amp; Asset Register (Straight-Line Depreciation)
           </h2>
           <p style="font-size: 11px; color: var(--text-muted); margin: 2px 0 0 0;">
-            Items &ge; ${currency}${state.settings.capitalThreshold} are capitalised and depreciated over useful life (default 4 years).
+            Items &ge; ${currency}${state.settings.capitalThreshold} are capitalised and depreciated over useful life (default ${state.settings.defaultUsefulLifeYears} years).
           </p>
         </div>
-        <button id="btnNewAsset" class="btn-brand-primary">+ Add Equipment Asset</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="btnNewMaintenance" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">🔧 Log Maintenance</button>
+          <button id="btnNewAsset" class="btn-brand-primary">+ Add Equipment Asset</button>
+        </div>
       </div>
-      <div class="ops-table-container">
+      <div class="ops-table-container" style="margin-bottom: 28px;">
         <table class="ops-table">
           <thead>
             <tr>
               <th>Asset ID</th>
-              <th>Description</th>
+              <th>Description &amp; Reference</th>
               <th>Category</th>
               <th>Purchase Date</th>
               <th style="text-align: right;">Cost</th>
@@ -2535,10 +2609,34 @@ class OpsApp {
               <th style="text-align: right;">Monthly Depr.</th>
               <th style="text-align: right;">Accum. Depr.</th>
               <th style="text-align: right;">Net Book Value</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
-            ${assetRowsHtml || '<tr><td colspan="10" style="text-align: center; color: #64748b;">No assets registered yet.</td></tr>'}
+            ${assetRowsHtml || '<tr><td colspan="11" style="text-align: center; color: #64748b;">No equipment registered yet. Click <strong>+ Add Equipment Asset</strong> to add machines, tools, ladders, or IT assets.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0 0 12px 0;">
+        Equipment Maintenance &amp; Servicing Log
+      </h2>
+      <div class="ops-table-container">
+        <table class="ops-table">
+          <thead>
+            <tr>
+              <th>Log ID</th>
+              <th>Date</th>
+              <th>Equipment</th>
+              <th>Type</th>
+              <th>Work Done</th>
+              <th style="text-align: right;">Cost</th>
+              <th>Performed By</th>
+              <th>Next Due</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${maintRowsHtml || '<tr><td colspan="8" style="text-align: center; color: #64748b;">No equipment maintenance logged yet.</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -2549,21 +2647,26 @@ class OpsApp {
   // TAB 10: GOVERNANCE & RISK
   // ==========================================
   private renderGovernanceTab(state: OpsDatabaseState): string {
+    const canManageGov = opsStore.canCurrentUser('MANAGE_GOVERNANCE');
     const riskRowsHtml = state.risks.map(r => `
       <tr>
         <td style="font-weight: 700;">${r.riskId}</td>
-        <td style="font-weight: 600;">${r.riskDescription}</td>
+        <td style="font-weight: 600;">${this.escapeHtml(r.riskDescription)}</td>
         <td>${r.category}</td>
         <td style="text-align: center;">${r.probability}</td>
         <td style="text-align: center;">${r.impact}</td>
         <td style="text-align: center; font-weight: 700;">${r.score || r.probability * r.impact}</td>
         <td>
           <span class="ops-badge ${r.rating === 'Critical' || r.rating === 'High' ? 'badge-attention' : r.rating === 'Medium' ? 'badge-pending' : 'badge-ok'}">
-            ${r.rating}
+            ${r.rating || 'Low'}
           </span>
         </td>
-        <td style="font-size: 12px;">${r.mitigation || 'No mitigation assigned'}</td>
-        <td>${r.owner || 'Unassigned'}</td>
+        <td style="font-size: 12px;">${this.escapeHtml(r.mitigation || 'No mitigation assigned')}</td>
+        <td>${this.escapeHtml(r.owner || 'Unassigned')}</td>
+        <td>
+          <span class="ops-badge ${r.status === 'Closed' || r.status === 'Mitigated' ? 'badge-ok' : 'badge-pending'}">${r.status}</span>
+          ${canManageGov ? `<button class="btn-brand-outline btn-edit-risk" data-id="${r.riskId}" style="padding: 2px 6px; font-size: 10px; margin-left: 4px;">Update</button>` : ''}
+        </td>
       </tr>
     `).join('');
 
@@ -2571,17 +2674,38 @@ class OpsApp {
       <tr>
         <td style="font-weight: 700;">${cp.itemId}</td>
         <td>${cp.type}</td>
-        <td style="font-weight: 600;">${cp.item}</td>
-        <td><span class="ops-badge ${cp.status === 'Valid' ? 'badge-ok' : 'badge-pending'}">${cp.status}</span></td>
-        <td style="font-size: 12px; color: #64748b;">${cp.notes || '-'}</td>
+        <td style="font-weight: 600;">${this.escapeHtml(cp.item)}</td>
+        <td><span class="ops-badge ${cp.status === 'Valid' || cp.status === 'Closed' ? 'badge-ok' : cp.status === 'Expired' || cp.status === 'Exception open' ? 'badge-attention' : 'badge-pending'}">${cp.status}</span></td>
+        <td style="font-size: 12px; color: #64748b;">${this.escapeHtml(cp.notes || '-')}${cp.expiryOrDueDate ? ` (Exp: ${cp.expiryOrDueDate})` : ''}</td>
+        <td>
+          ${canManageGov ? `<button class="btn-brand-outline btn-edit-compliance" data-id="${cp.itemId}" style="padding: 2px 7px; font-size: 10px;">Update</button>` : ''}
+        </td>
+      </tr>
+    `).join('');
+
+    const incidentRowsHtml = (state.incidents || []).map(inc => `
+      <tr>
+        <td style="font-weight: 700; color: #b91c1c;">${inc.incidentId}</td>
+        <td>${inc.incidentDate}</td>
+        <td>${inc.type}</td>
+        <td><span class="ops-badge ${inc.severity === 'High' ? 'badge-attention' : inc.severity === 'Medium' ? 'badge-pending' : 'badge-ok'}">${inc.severity}</span></td>
+        <td style="font-size: 12px;">${this.escapeHtml(inc.description)}</td>
+        <td>${this.escapeHtml(inc.reportedBy || '-')}</td>
+        <td>
+          <span class="ops-badge ${inc.status === 'Closed' || inc.status === 'Resolved' ? 'badge-ok' : 'badge-attention'}">${inc.status}</span>
+          ${canManageGov && inc.status === 'Open' ? `<button class="btn-brand-outline btn-resolve-incident" data-id="${inc.incidentId}" style="padding: 2px 6px; font-size: 10px; margin-left: 4px;">Resolve</button>` : ''}
+        </td>
       </tr>
     `).join('');
 
     return `
-      <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0 0 12px 0;">
-        Risk Register (Probability &times; Impact Scoring)
-      </h2>
-      <div class="ops-table-container" style="margin-bottom: 32px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px 0;">
+        <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
+          1. Risk Register (Probability &times; Impact Scoring)
+        </h2>
+        ${canManageGov ? `<button id="btnNewRisk" class="btn-brand-primary">+ Log Risk</button>` : ''}
+      </div>
+      <div class="ops-table-container" style="margin-bottom: 28px;">
         <table class="ops-table">
           <thead>
             <tr>
@@ -2594,18 +2718,19 @@ class OpsApp {
               <th>Rating</th>
               <th>Mitigation</th>
               <th>Owner</th>
+              <th>Status</th>
             </tr>
           </thead>
           <tbody>
-            ${riskRowsHtml || '<tr><td colspan="9" style="text-align: center; color: #64748b;">No risks logged yet.</td></tr>'}
+            ${riskRowsHtml || '<tr><td colspan="10" style="text-align: center; color: #64748b;">No risks logged yet.</td></tr>'}
           </tbody>
         </table>
       </div>
 
       <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0 0 12px 0;">
-        Compliance Prompts &amp; Policy Register (CP0001 – CP0011)
+        2. Compliance Prompts &amp; Statutory Policy Register (CP0001 – CP0011)
       </h2>
-      <div class="ops-table-container">
+      <div class="ops-table-container" style="margin-bottom: 28px;">
         <table class="ops-table">
           <thead>
             <tr>
@@ -2613,11 +2738,37 @@ class OpsApp {
               <th>Type</th>
               <th>Compliance Check Item</th>
               <th>Status</th>
-              <th>Notes / Requirement Source</th>
+              <th>Notes / Expiry</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
             ${complianceRowsHtml}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px 0;">
+        <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
+          3. Safety &amp; Service Incidents Register
+        </h2>
+        ${canManageGov ? `<button id="btnNewIncident" class="btn-brand-outline" style="border-color: #b91c1c; color: #b91c1c; font-weight: 700;">+ Log Incident</button>` : ''}
+      </div>
+      <div class="ops-table-container">
+        <table class="ops-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Date</th>
+              <th>Type</th>
+              <th>Severity</th>
+              <th>Description</th>
+              <th>Owner</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${incidentRowsHtml || '<tr><td colspan="7" style="text-align: center; color: #64748b;">Zero safety or customer incidents recorded.</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -2998,14 +3149,69 @@ class OpsApp {
 
     // Quick creation modals
     document.getElementById('btnNewCustomer')?.addEventListener('click', () => this.showNewCustomerModal());
+    document.getElementById('btnNewProperty')?.addEventListener('click', () => this.showNewPropertyModal());
+    document.getElementById('btnNewPropertyOps')?.addEventListener('click', () => this.showNewPropertyModal());
     document.getElementById('btnNewEnquiry')?.addEventListener('click', () => this.showNewEnquiryModal());
     document.getElementById('btnNewQuote')?.addEventListener('click', () => this.showNewQuoteModal());
     document.getElementById('btnNewJob')?.addEventListener('click', () => this.showNewJobModal());
     document.getElementById('btnNewInvoice')?.addEventListener('click', () => this.showNewInvoiceModal());
     document.getElementById('btnNewPayment')?.addEventListener('click', () => this.showNewPaymentModal());
     document.getElementById('btnNewExpense')?.addEventListener('click', () => this.showNewExpenseModal());
+    document.getElementById('btnNewContractor')?.addEventListener('click', () => this.showNewContractorModal());
     document.getElementById('btnNewAssignment')?.addEventListener('click', () => this.showNewAssignmentModal());
     document.getElementById('btnNewInspection')?.addEventListener('click', () => this.showNewInspectionModal());
+    document.getElementById('btnNewAsset')?.addEventListener('click', () => this.showNewAssetModal());
+    document.getElementById('btnNewMaintenance')?.addEventListener('click', () => this.showLogMaintenanceModal());
+    document.getElementById('btnNewRisk')?.addEventListener('click', () => this.showNewRiskModal());
+    document.getElementById('btnNewIncident')?.addEventListener('click', () => this.showNewIncidentModal());
+
+    // Inline row edits for Assets, Contractors, Jobs, Risks, Compliance & Incidents
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-edit-asset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (id) this.showEditAssetModal(id);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-maint-asset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (id) this.showLogMaintenanceModal(id);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-edit-contractor').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (id) this.showEditContractorModal(id);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-edit-job').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (id) this.showEditJobModal(id);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-edit-risk').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (id) this.showEditRiskModal(id);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-edit-compliance').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (id) this.showEditComplianceModal(id);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-resolve-incident').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (!id) return;
+        const notes = prompt(`Resolution notes for Incident ${id}:`, 'Investigated and resolved.');
+        if (notes === null) return;
+        opsStore.updateIncident(id, { status: 'Resolved', resolvedDate: formatYMD(new Date()), description: `${opsStore.getState().incidents.find(i => i.incidentId === id)?.description || ''} [Resolved: ${notes}]` });
+        this.showToast('Incident Resolved', `${id} marked Resolved.`);
+      });
+    });
     // Mobile Drawer Toggle
     const toggleMobileMenu = (open: boolean) => {
       this.mobileMenuOpen = open;
@@ -3974,6 +4180,11 @@ An official PDF condition report is available upon request. Thank you for choosi
   private showNewQuoteModal(): void {
     const nextId = opsStore.nextQuoteId();
     const state = opsStore.getState();
+    if (state.customers.length === 0) {
+      this.showToast('Add a Customer First', 'Register at least one Customer before creating a Quotation.', 'error');
+      this.showNewCustomerModal();
+      return;
+    }
     const modalHtml = `
       <div class="ops-modal-backdrop" id="opsModal">
         <div class="ops-modal-content">
@@ -4049,6 +4260,11 @@ An official PDF condition report is available upon request. Thank you for choosi
   private showNewJobModal(): void {
     const nextId = opsStore.nextJobId();
     const state = opsStore.getState();
+    if (state.customers.length === 0) {
+      this.showToast('Add a Customer First', 'Register at least one Customer before booking a Service Job.', 'error');
+      this.showNewCustomerModal();
+      return;
+    }
     const modalHtml = `
       <div class="ops-modal-backdrop" id="opsModal">
         <div class="ops-modal-content">
@@ -4119,6 +4335,11 @@ An official PDF condition report is available upon request. Thank you for choosi
   private showNewInvoiceModal(): void {
     const nextNo = opsStore.nextInvoiceNo();
     const state = opsStore.getState();
+    if (state.customers.length === 0) {
+      this.showToast('Add a Customer First', 'Register at least one Customer before issuing a Tax Invoice.', 'error');
+      this.showNewCustomerModal();
+      return;
+    }
     const modalHtml = `
       <div class="ops-modal-backdrop" id="opsModal">
         <div class="ops-modal-content">
@@ -4184,6 +4405,10 @@ An official PDF condition report is available upon request. Thank you for choosi
     const nextId = opsStore.nextPaymentId();
     const state = opsStore.getState();
     const openInvoices = state.invoices.filter(i => (i.balance || 0) > 0);
+    if (openInvoices.length === 0) {
+      this.showToast('No Open Invoices', 'All invoices are currently paid, or no invoice has been issued yet. Create an Invoice first.', 'error');
+      return;
+    }
     const defaultBal = openInvoices[0]?.balance || 0;
 
     const modalHtml = `
@@ -4363,8 +4588,10 @@ An official PDF condition report is available upon request. Thank you for choosi
                 <label style="font-size: 12px; font-weight: 700; color: #475569;">Funding Source</label>
                 <select id="expFunding" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px;">
                   <option value="Operations (customer receipts)">Operations (customer receipts)</option>
-                  <option value="Own funds">Own funds</option>
-                  <option value="NEIP funding">NEIP funding</option>
+                  <option value="Own funds">Own funds (Founder Capital)</option>
+                  <option value="NEIP funding">NEIP funding (Restricted Grant)</option>
+                  <option value="Other Grant / Donor">Other Grant / Donor (Restricted)</option>
+                  <option value="Loan facility">Loan facility</option>
                 </select>
               </div>
             </div>
@@ -4406,6 +4633,15 @@ An official PDF condition report is available upon request. Thank you for choosi
   private showNewAssignmentModal(): void {
     const nextId = opsStore.nextAssignmentId();
     const state = opsStore.getState();
+    if (state.jobs.length === 0) {
+      this.showToast('Book a Job First', 'Create a Service Job before assigning a Field Professional.', 'error');
+      return;
+    }
+    if (state.contractors.length === 0) {
+      this.showToast('Add a Field Professional First', 'Register an Artisan / Field Professional before creating an Assignment.', 'error');
+      this.showNewContractorModal();
+      return;
+    }
     const modalHtml = `
       <div class="ops-modal-backdrop" id="opsModal">
         <div class="ops-modal-content">
@@ -4465,6 +4701,11 @@ An official PDF condition report is available upon request. Thank you for choosi
   private showNewInspectionModal(): void {
     const nextId = opsStore.nextInspectionId();
     const state = opsStore.getState();
+    if (state.properties.length === 0) {
+      this.showToast('Add a Client Property First', 'Register a Property before logging a Property Watch Inspection.', 'error');
+      this.showNewPropertyModal();
+      return;
+    }
     const modalHtml = `
       <div class="ops-modal-backdrop" id="opsModal">
         <div class="ops-modal-content" style="max-width: 620px;">
@@ -5690,6 +5931,837 @@ An official PDF condition report is available upon request. Thank you for choosi
         } catch (err: any) {
           alert(err?.message || 'Failed to update customer');
         }
+      });
+    });
+  }
+
+  private showNewAssetModal(): void {
+    const nextId = opsStore.nextAssetId();
+    const state = opsStore.getState();
+    const today = formatYMD(new Date());
+    const defLife = state.settings.defaultUsefulLifeYears || 4;
+    const capThreshold = state.settings.capitalThreshold || 500;
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 680px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;">
+            <div>
+              <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">Register New Equipment / Fixed Asset (${nextId})</h3>
+              <p style="font-size: 12px; color: #64748b; margin: 0;">Automatically computes straight-line depreciation and links Capital Expenditure (Capex) to keep all 52 controls balanced.</p>
+            </div>
+            <span class="ops-badge badge-ok">CAPEX ASSET</span>
+          </div>
+
+          <div id="assetDeprPreview" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #064e3b;">
+            Enter purchase cost and useful life to preview monthly straight-line depreciation.
+          </div>
+
+          <form id="formNewAsset">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Equipment Name &amp; Model *</label>
+                <input type="text" id="asDesc" required placeholder="e.g. Karcher HD 5/15 Pressure Washer / Makita Cordless Drill Kit" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Asset Category *</label>
+                <select id="asCategory" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Cleaning equipment">Cleaning equipment</option>
+                  <option value="Tools">Tools &amp; Machinery</option>
+                  <option value="Safety equipment">Safety equipment &amp; PPE</option>
+                  <option value="Phone or IT">Phone or IT</option>
+                  <option value="Other">Other Equipment</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Purchase Date *</label>
+                <input type="date" id="asDate" required value="${today}" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Purchase Cost (GH₵) *</label>
+                <input type="number" id="asCost" required min="1" step="0.01" placeholder="e.g. 3500.00" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-weight: 700;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Useful Life (Years)</label>
+                <input type="number" id="asLife" min="1" max="20" value="${defLife}" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Supplier / Vendor</label>
+                <input type="text" id="asSupplier" placeholder="e.g. Melcom / ToolBox Ghana" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Serial Number / Receipt Ref</label>
+                <input type="text" id="asSerial" placeholder="e.g. SN-KAR-8821 / INV-441" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Funding Source *</label>
+                <select id="asFunding" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Operations (customer receipts)">Operations (customer receipts)</option>
+                  <option value="Own funds">Own funds (Founder Capital)</option>
+                  <option value="NEIP funding">NEIP funding (Category A: Equipment &amp; Tools)</option>
+                  <option value="Other Grant / Donor">Other Grant / Donor</option>
+                  <option value="Loan facility">Loan facility</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Custodian / Assigned Store</label>
+                <input type="text" id="asCustodian" value="Operations Store (Accra)" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Condition</label>
+                <select id="asCondition" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Good">Good (New / Excellent)</option>
+                  <option value="Fair">Fair</option>
+                  <option value="Poor">Poor</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #334155;">Payment Channel</label>
+                <select id="asPayMethod" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Bank transfer">Bank transfer</option>
+                  <option value="Mobile money">Mobile money</option>
+                  <option value="Cash">Cash</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px;">
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #0f172a; cursor: pointer;">
+                <input type="checkbox" id="chkAssetAutoCapex" checked style="width: 15px; height: 15px; accent-color: #075545;">
+                Automatically post linked Capital Expenditure (Capex) voucher to Expenses Register
+              </label>
+              <div style="font-size: 11px; color: #64748b; margin-top: 3px; padding-left: 23px;">
+                Recommended for all new purchases so Cash Flow, NEIP Category A utilisation, and Asset-Expense Control Checks remain 100% reconciled. Uncheck only if registering already-owned equipment.
+              </div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Register Equipment Asset</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      const costEl = document.getElementById('asCost') as HTMLInputElement;
+      const lifeEl = document.getElementById('asLife') as HTMLInputElement;
+      const previewEl = document.getElementById('assetDeprPreview') as HTMLElement;
+
+      const updateDeprPreview = () => {
+        const c = parseFloat(costEl.value) || 0;
+        const yrs = Math.max(1, parseInt(lifeEl.value, 10) || defLife);
+        if (c <= 0) {
+          previewEl.innerHTML = 'Enter purchase cost and useful life to preview monthly straight-line depreciation.';
+          return;
+        }
+        const monthly = roundMoney(c / (yrs * 12));
+        const annual = roundMoney(c / yrs);
+        const capNote = c >= capThreshold
+          ? `<strong>Capitalised Fixed Asset:</strong> Straight-line depreciation = <strong>GH₵${monthly.toFixed(2)}/month</strong> (GH₵${annual.toFixed(2)}/year over ${yrs} yrs).`
+          : `<strong>Below Capital Threshold (GH₵${capThreshold}):</strong> Recorded on Asset Register without monthly depreciation.`;
+        previewEl.innerHTML = capNote;
+      };
+      costEl.addEventListener('input', updateDeprPreview);
+      lifeEl.addEventListener('input', updateDeprPreview);
+
+      document.getElementById('formNewAsset')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        try {
+          const cost = parseFloat(costEl.value) || 0;
+          const yrs = Math.max(1, parseInt(lifeEl.value, 10) || defLife);
+          const fundingSrc = (document.getElementById('asFunding') as HTMLSelectElement).value as any;
+          const autoCapex = (document.getElementById('chkAssetAutoCapex') as HTMLInputElement).checked;
+          const serial = (document.getElementById('asSerial') as HTMLInputElement).value.trim();
+
+          const asset: Asset = {
+            assetId: nextId,
+            description: (document.getElementById('asDesc') as HTMLInputElement).value.trim(),
+            assetCategory: (document.getElementById('asCategory') as HTMLSelectElement).value as any,
+            purchaseDate: (document.getElementById('asDate') as HTMLInputElement).value,
+            supplier: (document.getElementById('asSupplier') as HTMLInputElement).value.trim() || undefined,
+            purchaseCost: cost,
+            fundingSource: fundingSrc,
+            grantCategory: fundingSrc === 'NEIP funding' ? 'Equipment and tools' : undefined,
+            serialNumber: serial || undefined,
+            custodian: (document.getElementById('asCustodian') as HTMLInputElement).value.trim() || 'Operations Store',
+            condition: (document.getElementById('asCondition') as HTMLSelectElement).value as any,
+            depreciationMethod: cost >= capThreshold ? 'Straight-line' : 'None',
+            usefulLifeYears: yrs,
+            residualValue: 0,
+            status: 'In use'
+          };
+
+          const res = opsStore.addAssetWithCapex(asset, {
+            autoPostCapexExpense: autoCapex,
+            paymentMethod: (document.getElementById('asPayMethod') as HTMLSelectElement).value as any,
+            paymentReference: serial || `CAPEX-${nextId}`,
+            paymentStatus: 'Paid'
+          });
+          this.closeModal();
+          this.showToast(
+            'Equipment Registered',
+            `${res.asset.assetId} (${res.asset.description}) added${res.expenseId ? ` & linked to Capex ${res.expenseId}` : ''}.`
+          );
+        } catch (err: any) {
+          alert(err?.message || 'Could not register equipment asset');
+        }
+      });
+    });
+  }
+
+  private showEditAssetModal(assetId: string): void {
+    const a = opsStore.getState().assets.find(x => x.assetId === assetId);
+    if (!a) return;
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 540px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 14px 0;">Edit Equipment (${a.assetId})</h3>
+          <form id="formEditAsset">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Description *</label>
+                <input type="text" id="edAsDesc" required value="${this.escapeHtml(a.description)}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Custodian / Store</label>
+                <input type="text" id="edAsCust" value="${this.escapeHtml(a.custodian || '')}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Serial Number</label>
+                <input type="text" id="edAsSerial" value="${this.escapeHtml(a.serialNumber || '')}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Condition</label>
+                <select id="edAsCond" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Good', 'Fair', 'Poor', 'Under repair', 'Disposed'].map(c => `<option value="${c}" ${a.condition === c ? 'selected' : ''}>${c}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Operational Status</label>
+                <select id="edAsStatus" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['In use', 'Under maintenance', 'Disposed', 'Lost'].map(st => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save Equipment Update</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formEditAsset')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        opsStore.updateAsset(assetId, {
+          description: (document.getElementById('edAsDesc') as HTMLInputElement).value.trim(),
+          custodian: (document.getElementById('edAsCust') as HTMLInputElement).value.trim(),
+          serialNumber: (document.getElementById('edAsSerial') as HTMLInputElement).value.trim() || undefined,
+          condition: (document.getElementById('edAsCond') as HTMLSelectElement).value as any,
+          status: (document.getElementById('edAsStatus') as HTMLSelectElement).value as any
+        });
+        this.closeModal();
+        this.showToast('Equipment Updated', `${assetId} details saved.`);
+      });
+    });
+  }
+
+  private showLogMaintenanceModal(defaultAssetId?: string): void {
+    const state = opsStore.getState();
+    if (state.assets.length === 0) {
+      this.showToast('Add Equipment First', 'Register at least one Equipment Asset before logging maintenance.', 'error');
+      this.showNewAssetModal();
+      return;
+    }
+    const nextId = opsStore.nextMaintenanceLogId();
+    const today = formatYMD(new Date());
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 560px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 14px 0;">Log Equipment Maintenance (${nextId})</h3>
+          <form id="formNewMaint">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Equipment Asset *</label>
+                <select id="mtAsset" required style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${state.assets.map(a => `<option value="${a.assetId}" ${a.assetId === defaultAssetId ? 'selected' : ''}>${a.assetId} &bull; ${this.escapeHtml(a.description)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Maintenance Date *</label>
+                <input type="date" id="mtDate" required value="${today}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Type</label>
+                <select id="mtType" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Service">Routine Service</option>
+                  <option value="Repair">Repair</option>
+                  <option value="Inspection">Safety Inspection</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Cost (GH₵)</label>
+                <input type="number" id="mtCost" min="0" step="0.01" value="0" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Performed By</label>
+                <input type="text" id="mtBy" placeholder="Technician / Workshop" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Next Service Due</label>
+                <input type="date" id="mtNextDue" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Work Performed *</label>
+                <input type="text" id="mtDesc" required placeholder="e.g. Replaced pressure nozzle, changed pump oil &amp; tested seals" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save Maintenance Log</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formNewMaint')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const log: MaintenanceLog = {
+          logId: nextId,
+          assetId: (document.getElementById('mtAsset') as HTMLSelectElement).value,
+          maintenanceDate: (document.getElementById('mtDate') as HTMLInputElement).value,
+          type: (document.getElementById('mtType') as HTMLSelectElement).value as any,
+          description: (document.getElementById('mtDesc') as HTMLInputElement).value.trim(),
+          cost: parseFloat((document.getElementById('mtCost') as HTMLInputElement).value) || 0,
+          performedBy: (document.getElementById('mtBy') as HTMLInputElement).value.trim() || undefined,
+          nextDueDate: (document.getElementById('mtNextDue') as HTMLInputElement).value || undefined
+        };
+        opsStore.addMaintenanceLog(log);
+        this.closeModal();
+        this.showToast('Maintenance Logged', `${nextId} saved for ${log.assetId}.`);
+      });
+    });
+  }
+
+  private showNewContractorModal(): void {
+    const nextId = opsStore.nextContractorId();
+    const today = formatYMD(new Date());
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 640px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 6px 0;">Register Field Professional / Artisan (${nextId})</h3>
+          <p style="font-size: 12px; color: #64748b; margin: 0 0 14px 0;">Professionals become <strong>Eligible</strong> for dispatch once Vetting is <em>Verified</em> and Safety Orientation/Training is recorded.</p>
+          <form id="formNewContractor">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Full Name *</label>
+                <input type="text" id="ctrName" required placeholder="e.g. Samuel Boateng" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Phone / WhatsApp *</label>
+                <input type="text" id="ctrPhone" required placeholder="+233 24 000 0000" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Worker Type *</label>
+                <select id="ctrType" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Independent contractor">Independent contractor</option>
+                  <option value="Temporary worker">Temporary worker</option>
+                  <option value="Salaried employee">Salaried employee</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Primary Trade *</label>
+                <select id="ctrTrade" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Cleaner', 'Cleaning team leader', 'Plumber', 'Electrician', 'Handyman', 'Painter', 'Tiler', 'AC technician', 'Property inspector'].map(t => `<option value="${t}">${t}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Vetting Status</label>
+                <select id="ctrVetting" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Verified">Verified (Ghana Card + Ref Checked)</option>
+                  <option value="In progress">In progress</option>
+                  <option value="Not started">Not started</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Training &amp; Safety Status</label>
+                <select id="ctrTraining" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Safety orientation done">Safety orientation done</option>
+                  <option value="Skills verified">Skills verified</option>
+                  <option value="Fully trained">Fully trained</option>
+                  <option value="None">None</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Agreed Rate (GH₵) *</label>
+                <input type="number" id="ctrRate" required min="1" step="1" value="150" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Rate Basis</label>
+                <select id="ctrBasis" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Per day">Per day</option>
+                  <option value="Per assignment">Per assignment</option>
+                </select>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Register Professional</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formNewContractor')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        try {
+          const vetting = (document.getElementById('ctrVetting') as HTMLSelectElement).value as any;
+          const training = (document.getElementById('ctrTraining') as HTMLSelectElement).value as any;
+          const c: Contractor = {
+            contractorId: nextId,
+            contractorName: (document.getElementById('ctrName') as HTMLInputElement).value.trim(),
+            workerType: (document.getElementById('ctrType') as HTMLSelectElement).value as any,
+            trade: (document.getElementById('ctrTrade') as HTMLSelectElement).value as any,
+            phone: (document.getElementById('ctrPhone') as HTMLInputElement).value.trim(),
+            coverageArea: 'East Legon',
+            vettingStatus: vetting,
+            vettingDate: vetting === 'Verified' ? today : undefined,
+            trainingStatus: training,
+            safetyOrientationDate: training !== 'None' ? today : undefined,
+            agreedRate: parseFloat((document.getElementById('ctrRate') as HTMLInputElement).value) || 150,
+            rateBasis: (document.getElementById('ctrBasis') as HTMLSelectElement).value as any,
+            startDate: today,
+            status: 'Active'
+          };
+          opsStore.addContractor(c);
+          this.closeModal();
+          this.showToast('Professional Registered', `${c.contractorId} (${c.contractorName} · ${c.trade}) added to Field Workforce.`);
+        } catch (err: any) {
+          alert(err?.message || 'Could not add field professional');
+        }
+      });
+    });
+  }
+
+  private showEditContractorModal(contractorId: string): void {
+    const c = opsStore.getState().contractors.find(x => x.contractorId === contractorId);
+    if (!c) return;
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 540px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 14px 0;">Edit / Verify Professional (${c.contractorId})</h3>
+          <form id="formEditContractor">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Full Name</label>
+                <input type="text" id="edCtrName" required value="${this.escapeHtml(c.contractorName)}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Phone</label>
+                <input type="text" id="edCtrPhone" required value="${this.escapeHtml(c.phone)}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Vetting Status</label>
+                <select id="edCtrVetting" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Verified', 'In progress', 'Not started', 'Rejected'].map(v => `<option value="${v}" ${c.vettingStatus === v ? 'selected' : ''}>${v}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Training Status</label>
+                <select id="edCtrTraining" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['None', 'Safety orientation done', 'Skills verified', 'Fully trained'].map(t => `<option value="${t}" ${c.trainingStatus === t ? 'selected' : ''}>${t}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Agreed Rate (GH₵)</label>
+                <input type="number" id="edCtrRate" value="${c.agreedRate || 150}" min="1" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Status</label>
+                <select id="edCtrStatus" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Active" ${c.status === 'Active' ? 'selected' : ''}>Active</option>
+                  <option value="Inactive" ${c.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
+                </select>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save Verification</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formEditContractor')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        opsStore.updateContractor(contractorId, {
+          contractorName: (document.getElementById('edCtrName') as HTMLInputElement).value.trim(),
+          phone: (document.getElementById('edCtrPhone') as HTMLInputElement).value.trim(),
+          vettingStatus: (document.getElementById('edCtrVetting') as HTMLSelectElement).value as any,
+          trainingStatus: (document.getElementById('edCtrTraining') as HTMLSelectElement).value as any,
+          agreedRate: parseFloat((document.getElementById('edCtrRate') as HTMLInputElement).value) || c.agreedRate,
+          status: (document.getElementById('edCtrStatus') as HTMLSelectElement).value as any
+        });
+        this.closeModal();
+        this.showToast('Workforce Profile Updated', `${contractorId} vetting & eligibility recalculated.`);
+      });
+    });
+  }
+
+  private showNewPropertyModal(): void {
+    const state = opsStore.getState();
+    if (state.customers.length === 0) {
+      this.showToast('Add a Customer First', 'Register a Customer before attaching a Property.', 'error');
+      this.showNewCustomerModal();
+      return;
+    }
+    const nextId = opsStore.nextPropertyId();
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 600px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 14px 0;">Register Client Property (${nextId})</h3>
+          <form id="formNewProperty">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Property Owner / Client *</label>
+                <select id="propCust" required style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${state.customers.map(c => `<option value="${c.customerId}">${c.customerId} &bull; ${this.escapeHtml(c.customerName)} (${c.area})</option>`).join('')}
+                </select>
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Address / GhanaPost GPS / Description *</label>
+                <input type="text" id="propAddr" required placeholder="e.g. 14 Lagos Ave, East Legon (GD-042-1182)" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Property Type</label>
+                <select id="propType" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['House', 'Apartment', 'Townhouse', 'Office', 'Shop', 'Short-let unit', 'Other'].map(t => `<option value="${t}">${t}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Area (Accra / Tema)</label>
+                <select id="propArea" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['East Legon', 'Spintex', 'Adenta', 'Airport Residential', 'Cantonments & Labone', 'Dzorwulu & Roman Ridge', 'Tema Community 25', 'Sakumono & Lashibi', 'Other Accra', 'Other Tema'].map(ar => `<option value="${ar}">${ar}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Occupancy / Use</label>
+                <select id="propUse" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Owner-occupied', 'Rented out', 'Short-let', 'Vacant', 'Commercial'].map(u => `<option value="${u}">${u}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Number of Units</label>
+                <input type="number" id="propUnits" value="1" min="1" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Access &amp; Caretaker Instructions</label>
+                <input type="text" id="propAccess" placeholder="e.g. Call caretaker Kwesi 24h ahead; gate code on file" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Register Property</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formNewProperty')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const prop: Property = {
+          propertyId: nextId,
+          customerId: (document.getElementById('propCust') as HTMLSelectElement).value,
+          propertyType: (document.getElementById('propType') as HTMLSelectElement).value as any,
+          addressOrDescription: (document.getElementById('propAddr') as HTMLInputElement).value.trim(),
+          area: (document.getElementById('propArea') as HTMLSelectElement).value as any,
+          propertyUse: (document.getElementById('propUse') as HTMLSelectElement).value as any,
+          units: parseInt((document.getElementById('propUnits') as HTMLInputElement).value, 10) || 1,
+          accessInstructions: (document.getElementById('propAccess') as HTMLInputElement).value.trim() || undefined,
+          active: 'Yes'
+        };
+        opsStore.addProperty(prop);
+        this.closeModal();
+        this.showToast('Property Added', `${prop.propertyId} (${prop.addressOrDescription}) ready for jobs & inspections.`);
+      });
+    });
+  }
+
+  private showEditJobModal(jobId: string): void {
+    const j = opsStore.getState().jobs.find(x => x.jobId === jobId);
+    if (!j) return;
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 540px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 14px 0;">Edit / Reschedule Job (${j.jobId})</h3>
+          <form id="formEditJob">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Job Status</label>
+                <select id="edJobStatus" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Requested', 'Assessed', 'Approved', 'Scheduled', 'Assigned', 'In progress', 'Quality inspection', 'Accepted by customer', 'Invoiced', 'Paid', 'Closed', 'Cancelled'].map(st => `<option value="${st}" ${j.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Scheduled Date</label>
+                <input type="date" id="edJobDate" value="${j.scheduledDate || formatYMD(new Date())}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Description / Site Notes</label>
+                <input type="text" id="edJobDesc" value="${this.escapeHtml(j.description || '')}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save Job Update</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formEditJob')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        opsStore.updateJob(jobId, {
+          status: (document.getElementById('edJobStatus') as HTMLSelectElement).value as any,
+          scheduledDate: (document.getElementById('edJobDate') as HTMLInputElement).value,
+          description: (document.getElementById('edJobDesc') as HTMLInputElement).value.trim()
+        });
+        this.closeModal();
+        this.showToast('Job Updated', `${jobId} schedule & status updated.`);
+      });
+    });
+  }
+
+  private showNewRiskModal(): void {
+    const nextId = opsStore.nextRiskId();
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 560px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 14px 0;">Log Governance / Operational Risk (${nextId})</h3>
+          <form id="formNewRisk">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Risk Description *</label>
+                <input type="text" id="rkDesc" required placeholder="e.g. Delayed corporate invoice settlement impacting cash cover" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Category</label>
+                <select id="rkCat" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Financial', 'Operational', 'Compliance', 'Safety', 'People', 'Strategic', 'Reputation', 'Technology'].map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Risk Owner</label>
+                <input type="text" id="rkOwner" value="Isaac Agya Koomson" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Probability (1–5)</label>
+                <input type="number" id="rkProb" min="1" max="5" value="3" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Impact (1–5)</label>
+                <input type="number" id="rkImpact" min="1" max="5" value="3" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Mitigation Control *</label>
+                <input type="text" id="rkMit" required placeholder="e.g. Require 50% mobilisation deposit on jobs > GH₵1,000" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Log Risk</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formNewRisk')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const r: RiskItem = {
+          riskId: nextId,
+          lastReviewed: formatYMD(new Date()),
+          category: (document.getElementById('rkCat') as HTMLSelectElement).value as any,
+          riskDescription: (document.getElementById('rkDesc') as HTMLInputElement).value.trim(),
+          probability: Math.min(5, Math.max(1, parseInt((document.getElementById('rkProb') as HTMLInputElement).value, 10) || 3)) as any,
+          impact: Math.min(5, Math.max(1, parseInt((document.getElementById('rkImpact') as HTMLInputElement).value, 10) || 3)) as any,
+          mitigation: (document.getElementById('rkMit') as HTMLInputElement).value.trim(),
+          owner: (document.getElementById('rkOwner') as HTMLInputElement).value.trim(),
+          status: 'Open'
+        };
+        opsStore.addRisk(r);
+        this.closeModal();
+        this.showToast('Risk Logged', `${nextId} scored and added to Risk Register.`);
+      });
+    });
+  }
+
+  private showEditRiskModal(riskId: string): void {
+    const r = opsStore.getState().risks.find(x => x.riskId === riskId);
+    if (!r) return;
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 500px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 12px 0;">Update Risk (${r.riskId})</h3>
+          <form id="formEditRisk">
+            <div style="margin-bottom: 12px;">
+              <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Status</label>
+              <select id="edRkStatus" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                ${['Open', 'Mitigated', 'Accepted', 'Closed'].map(s => `<option value="${s}" ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </div>
+            <div style="margin-bottom: 14px;">
+              <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Mitigation Notes</label>
+              <input type="text" id="edRkMit" value="${this.escapeHtml(r.mitigation || '')}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    this.showModal(modalHtml, () => {
+      document.getElementById('formEditRisk')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        opsStore.updateRisk(riskId, {
+          status: (document.getElementById('edRkStatus') as HTMLSelectElement).value as any,
+          mitigation: (document.getElementById('edRkMit') as HTMLInputElement).value.trim()
+        });
+        this.closeModal();
+        this.showToast('Risk Updated', `${riskId} status saved.`);
+      });
+    });
+  }
+
+  private showEditComplianceModal(itemId: string): void {
+    const cp = opsStore.getState().compliance.find(x => x.itemId === itemId);
+    if (!cp) return;
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 540px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 6px 0;">Update Compliance Item (${cp.itemId})</h3>
+          <p style="font-size: 12px; color: #475569; margin: 0 0 14px 0;">${this.escapeHtml(cp.item)}</p>
+          <form id="formEditCompliance">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Status</label>
+                <select id="edCpStatus" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Valid', 'Pending', 'Expired', 'Not required', 'Exception open', 'Closed'].map(s => `<option value="${s}" ${cp.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Expiry / Renewal Date</label>
+                <input type="date" id="edCpExpiry" value="${cp.expiryOrDueDate || ''}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Verification Reference / Notes</label>
+                <input type="text" id="edCpNotes" value="${this.escapeHtml(cp.notes || '')}" placeholder="Certificate number, insurer policy #, or RGD/GRA reference" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-brand-primary">Save Compliance Status</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    this.showModal(modalHtml, () => {
+      document.getElementById('formEditCompliance')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        opsStore.updateCompliance(itemId, {
+          status: (document.getElementById('edCpStatus') as HTMLSelectElement).value as any,
+          expiryOrDueDate: (document.getElementById('edCpExpiry') as HTMLInputElement).value || undefined,
+          notes: (document.getElementById('edCpNotes') as HTMLInputElement).value.trim()
+        });
+        this.closeModal();
+        this.showToast('Compliance Updated', `${itemId} updated in Statutory Register.`);
+      });
+    });
+  }
+
+  private showNewIncidentModal(): void {
+    const nextId = opsStore.nextIncidentId();
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 560px;">
+          <h3 style="font-size: 18px; font-weight: 800; color: #b91c1c; margin: 0 0 14px 0;">Log Safety / Service Incident (${nextId})</h3>
+          <form id="formNewIncident">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Incident Date *</label>
+                <input type="date" id="incDate" required value="${formatYMD(new Date())}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Type</label>
+                <select id="incType" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['Safety injury', 'Near miss', 'Property damage', 'Customer complaint', 'Misconduct', 'Equipment loss', 'Other'].map(t => `<option value="${t}">${t}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Severity</label>
+                <select id="incSev" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Assigned Owner</label>
+                <input type="text" id="incOwner" value="Isaac Agya Koomson" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;">
+              </div>
+              <div style="grid-column: span 2;">
+                <label style="font-size: 11.5px; font-weight: 700; color: #475569;">Incident Details *</label>
+                <textarea id="incDesc" required rows="2" placeholder="Describe what happened and immediate containment action..." style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;"></textarea>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" id="btnModalCancel" class="btn-brand-outline">Cancel</button>
+              <button type="submit" class="btn-danger">Log Incident</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('formNewIncident')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const inc: Incident = {
+          incidentId: nextId,
+          incidentDate: (document.getElementById('incDate') as HTMLInputElement).value,
+          type: (document.getElementById('incType') as HTMLSelectElement).value as any,
+          severity: (document.getElementById('incSev') as HTMLSelectElement).value as any,
+          description: (document.getElementById('incDesc') as HTMLTextAreaElement).value.trim(),
+          reportedBy: (document.getElementById('incOwner') as HTMLInputElement).value.trim(),
+          status: 'Open'
+        };
+        opsStore.addIncident(inc);
+        this.closeModal();
+        this.showToast('Incident Logged', `${nextId} recorded for investigation.`);
       });
     });
   }
