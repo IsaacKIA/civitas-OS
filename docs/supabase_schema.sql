@@ -1,12 +1,81 @@
 -- ============================================================================
--- CIVITAS ESTATE & MAINTENANCE — VERSION 2.1 POSTGRESQL / SUPABASE SCHEMA DDL
--- Purpose: Optional Managed PostgreSQL Cloud Persistence & Row-Level Security
+-- CIVITAS ESTATE & MAINTENANCE — VERSION 2.1 SUPABASE CLOUD SCHEMA & STORAGE
+-- Project: https://bkjhlivrqwluvkcgdmsx.supabase.co
+-- Production Site: https://mos.civitasestate.com
+-- Safe to run repeatedly (100% idempotent) in Supabase SQL Editor.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. SYSTEM USERS & RBAC
-CREATE TABLE IF NOT EXISTS civitas_users (
+-- ----------------------------------------------------------------------------
+-- 1. MASTER WORKSPACE SNAPSHOT TABLE (Real-Time Multi-Device State Sync)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.civitas_workspaces (
+  workspace_id TEXT PRIMARY KEY,
+  company_name TEXT NOT NULL DEFAULT 'Civitas Estate & Maintenance',
+  reporting_year INT NOT NULL DEFAULT 2026,
+  state_json JSONB NOT NULL,
+  version BIGINT NOT NULL DEFAULT 1,
+  updated_by TEXT NOT NULL DEFAULT 'Founder / CEO',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ----------------------------------------------------------------------------
+-- 2. DOCUMENT ATTACHMENTS INDEX (Uploaded Invoices, Quotes, Receipts)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.civitas_documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id TEXT NOT NULL DEFAULT 'civitas-prod',
+  doc_type TEXT NOT NULL,
+  entity_id TEXT,
+  party_name TEXT,
+  file_name TEXT NOT NULL,
+  storage_path TEXT NOT NULL UNIQUE,
+  public_url TEXT,
+  mime_type TEXT,
+  size_bytes BIGINT,
+  uploaded_by TEXT NOT NULL DEFAULT 'Founder / CEO',
+  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_civitas_documents_workspace
+  ON public.civitas_documents (workspace_id, uploaded_at DESC);
+
+-- ----------------------------------------------------------------------------
+-- 3. IMMUTABLE CRYPTOGRAPHIC AUDIT LOGS (Append-Only; Blocks UPDATE/DELETE)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.civitas_audit_logs (
+  id TEXT PRIMARY KEY,
+  timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  details TEXT,
+  previous_value TEXT,
+  new_value TEXT,
+  reason TEXT,
+  auth_reference TEXT,
+  entry_hash TEXT NOT NULL
+);
+
+CREATE OR REPLACE FUNCTION public.prevent_audit_log_modification()
+RETURNS TRIGGER AS $$
+BEGIN
+  RAISE EXCEPTION 'Audit logs are immutable and cannot be modified or deleted.';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_immutable_audit_logs ON public.civitas_audit_logs;
+CREATE TRIGGER trg_immutable_audit_logs
+BEFORE UPDATE OR DELETE ON public.civitas_audit_logs
+FOR EACH ROW EXECUTE FUNCTION public.prevent_audit_log_modification();
+
+-- ----------------------------------------------------------------------------
+-- 4. RELATIONAL REPORTING TABLES (Optional BI / SQL Audit Views)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.civitas_users (
   user_id VARCHAR(16) PRIMARY KEY,
   full_name TEXT NOT NULL,
   email TEXT UNIQUE NOT NULL,
@@ -28,8 +97,7 @@ CREATE TABLE IF NOT EXISTS civitas_users (
   notes TEXT
 );
 
--- 2. CUSTOMERS & PROPERTIES
-CREATE TABLE IF NOT EXISTS civitas_customers (
+CREATE TABLE IF NOT EXISTS public.civitas_customers (
   customer_id VARCHAR(16) PRIMARY KEY,
   customer_name TEXT NOT NULL,
   category TEXT NOT NULL,
@@ -43,9 +111,9 @@ CREATE TABLE IF NOT EXISTS civitas_customers (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS civitas_properties (
+CREATE TABLE IF NOT EXISTS public.civitas_properties (
   property_id VARCHAR(16) PRIMARY KEY,
-  customer_id VARCHAR(16) NOT NULL REFERENCES civitas_customers(customer_id),
+  customer_id VARCHAR(16) NOT NULL REFERENCES public.civitas_customers(customer_id),
   property_type TEXT NOT NULL,
   area TEXT NOT NULL,
   address_or_description TEXT NOT NULL,
@@ -54,12 +122,11 @@ CREATE TABLE IF NOT EXISTS civitas_properties (
   active TEXT NOT NULL DEFAULT 'Yes'
 );
 
--- 3. QUOTATIONS, JOBS, ASSIGNMENTS, INVOICES, PAYMENTS, EXPENSES
-CREATE TABLE IF NOT EXISTS civitas_jobs (
+CREATE TABLE IF NOT EXISTS public.civitas_jobs (
   job_id VARCHAR(16) PRIMARY KEY,
   quote_id VARCHAR(16),
-  customer_id VARCHAR(16) NOT NULL REFERENCES civitas_customers(customer_id),
-  property_id VARCHAR(16) NOT NULL REFERENCES civitas_properties(property_id),
+  customer_id VARCHAR(16) NOT NULL REFERENCES public.civitas_customers(customer_id),
+  property_id VARCHAR(16) NOT NULL REFERENCES public.civitas_properties(property_id),
   division TEXT NOT NULL,
   service_id VARCHAR(16) NOT NULL,
   description TEXT,
@@ -73,10 +140,11 @@ CREATE TABLE IF NOT EXISTS civitas_jobs (
   notes TEXT
 );
 
-CREATE TABLE IF NOT EXISTS civitas_invoices (
+CREATE TABLE IF NOT EXISTS public.civitas_invoices (
   invoice_no VARCHAR(16) PRIMARY KEY,
-  customer_id VARCHAR(16) NOT NULL REFERENCES civitas_customers(customer_id),
-  job_id VARCHAR(16) REFERENCES civitas_jobs(job_id),
+  customer_id VARCHAR(16) NOT NULL REFERENCES public.civitas_customers(customer_id),
+  job_id VARCHAR(16) REFERENCES public.civitas_jobs(job_id),
+  subscription_id TEXT,
   invoice_date DATE NOT NULL,
   amount_before_tax NUMERIC(12,2) NOT NULL CHECK (amount_before_tax >= 0),
   credit_note_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (credit_note_amount >= 0),
@@ -84,11 +152,13 @@ CREATE TABLE IF NOT EXISTS civitas_invoices (
   notes TEXT
 );
 
-CREATE TABLE IF NOT EXISTS civitas_payments (
+CREATE TABLE IF NOT EXISTS public.civitas_payments (
   payment_id VARCHAR(16) PRIMARY KEY,
   payment_date DATE NOT NULL,
-  invoice_no VARCHAR(16) NOT NULL REFERENCES civitas_invoices(invoice_no),
+  invoice_no VARCHAR(16) NOT NULL REFERENCES public.civitas_invoices(invoice_no),
   amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+  wht_deducted_amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (wht_deducted_amount >= 0),
+  wht_certificate_ref TEXT,
   method TEXT NOT NULL,
   reference TEXT,
   received_by TEXT,
@@ -97,13 +167,13 @@ CREATE TABLE IF NOT EXISTS civitas_payments (
   notes TEXT
 );
 
-CREATE TABLE IF NOT EXISTS civitas_expenses (
+CREATE TABLE IF NOT EXISTS public.civitas_expenses (
   expense_id VARCHAR(16) PRIMARY KEY,
   expense_date DATE NOT NULL,
   supplier TEXT NOT NULL,
   supplier_reference TEXT,
   category TEXT NOT NULL,
-  job_id VARCHAR(16) REFERENCES civitas_jobs(job_id),
+  job_id VARCHAR(16) REFERENCES public.civitas_jobs(job_id),
   amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
   payment_method TEXT NOT NULL,
   payment_status TEXT NOT NULL DEFAULT 'Unpaid',
@@ -118,8 +188,23 @@ CREATE TABLE IF NOT EXISTS civitas_expenses (
   funding_source TEXT
 );
 
--- 4. ACCOUNTING PERIOD CLOSE & IMMUTABLE AUDIT LOGS
-CREATE TABLE IF NOT EXISTS civitas_period_close (
+CREATE TABLE IF NOT EXISTS public.civitas_funding (
+  funding_id VARCHAR(16) PRIMARY KEY,
+  source TEXT NOT NULL,
+  financing_class TEXT,
+  lender_or_grantor TEXT,
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Received',
+  amount_requested NUMERIC(12,2) NOT NULL DEFAULT 0,
+  amount_approved NUMERIC(12,2) NOT NULL DEFAULT 0,
+  amount_received NUMERIC(12,2) NOT NULL DEFAULT 0,
+  date_received DATE,
+  payment_method TEXT,
+  document_reference TEXT,
+  notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS public.civitas_period_close (
   month DATE PRIMARY KEY,
   status TEXT NOT NULL CHECK (status IN ('Open', 'Closed')),
   closed_by TEXT,
@@ -134,32 +219,87 @@ CREATE TABLE IF NOT EXISTS civitas_period_close (
   reopen_reason TEXT
 );
 
-CREATE TABLE IF NOT EXISTS civitas_audit_logs (
-  id TEXT PRIMARY KEY,
-  timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  user_id TEXT NOT NULL,
-  action TEXT NOT NULL,
-  entity TEXT NOT NULL,
-  entity_id TEXT NOT NULL,
-  actor TEXT NOT NULL,
-  details TEXT,
-  previous_value TEXT,
-  new_value TEXT,
-  reason TEXT,
-  auth_reference TEXT,
-  entry_hash TEXT NOT NULL
-);
+-- ----------------------------------------------------------------------------
+-- 5. ROW-LEVEL SECURITY (RLS) POLICIES
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.civitas_workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.civitas_audit_logs ENABLE ROW LEVEL SECURITY;
 
--- Prevent UPDATE or DELETE on civitas_audit_logs by ordinary users
-CREATE OR REPLACE FUNCTION prevent_audit_log_modification()
-RETURNS TRIGGER AS $$
+-- Workspace read/write policy scoped to Civitas workspaces
+DROP POLICY IF EXISTS "civitas_workspaces_select" ON public.civitas_workspaces;
+CREATE POLICY "civitas_workspaces_select"
+  ON public.civitas_workspaces FOR SELECT
+  USING (workspace_id = 'civitas-prod');
+
+DROP POLICY IF EXISTS "civitas_workspaces_insert" ON public.civitas_workspaces;
+CREATE POLICY "civitas_workspaces_insert"
+  ON public.civitas_workspaces FOR INSERT
+  WITH CHECK (workspace_id = 'civitas-prod');
+
+DROP POLICY IF EXISTS "civitas_workspaces_update" ON public.civitas_workspaces;
+CREATE POLICY "civitas_workspaces_update"
+  ON public.civitas_workspaces FOR UPDATE
+  USING (workspace_id = 'civitas-prod')
+  WITH CHECK (workspace_id = 'civitas-prod');
+
+-- Document metadata index policies
+DROP POLICY IF EXISTS "civitas_documents_select" ON public.civitas_documents;
+CREATE POLICY "civitas_documents_select"
+  ON public.civitas_documents FOR SELECT
+  USING (workspace_id = 'civitas-prod');
+
+DROP POLICY IF EXISTS "civitas_documents_insert" ON public.civitas_documents;
+CREATE POLICY "civitas_documents_insert"
+  ON public.civitas_documents FOR INSERT
+  WITH CHECK (workspace_id = 'civitas-prod');
+
+-- Immutable Audit Logs (SELECT and INSERT only — UPDATE/DELETE forbidden by policy + trigger)
+DROP POLICY IF EXISTS "civitas_audit_logs_select" ON public.civitas_audit_logs;
+CREATE POLICY "civitas_audit_logs_select"
+  ON public.civitas_audit_logs FOR SELECT
+  USING (true);
+
+DROP POLICY IF EXISTS "civitas_audit_logs_insert" ON public.civitas_audit_logs;
+CREATE POLICY "civitas_audit_logs_insert"
+  ON public.civitas_audit_logs FOR INSERT
+  WITH CHECK (true);
+
+-- ----------------------------------------------------------------------------
+-- 6. SUPABASE STORAGE BUCKET FOR RECEIPTS, INVOICES & QUOTATIONS
+-- ----------------------------------------------------------------------------
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'civitas-documents',
+  'civitas-documents',
+  true,
+  15728640, -- 15 MB per file
+  ARRAY['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/csv', 'text/plain', 'application/json']
+)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "civitas_docs_storage_select" ON storage.objects;
+CREATE POLICY "civitas_docs_storage_select"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'civitas-documents');
+
+DROP POLICY IF EXISTS "civitas_docs_storage_insert" ON storage.objects;
+CREATE POLICY "civitas_docs_storage_insert"
+  ON storage.objects FOR INSERT
+  WITH CHECK (bucket_id = 'civitas-documents');
+
+-- ----------------------------------------------------------------------------
+-- 7. ENABLE REALTIME MULTI-DEVICE SYNC ON WORKSPACES
+-- ----------------------------------------------------------------------------
+DO $$
 BEGIN
-  RAISE EXCEPTION 'Audit logs are immutable and cannot be modified or deleted.';
-END;
-$$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS trg_immutable_audit_logs ON civitas_audit_logs;
-CREATE TRIGGER trg_immutable_audit_logs
-BEFORE UPDATE OR DELETE ON civitas_audit_logs
-FOR EACH ROW EXECUTE FUNCTION prevent_audit_log_modification();
-
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'civitas_workspaces'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.civitas_workspaces;
+  END IF;
+END $$;

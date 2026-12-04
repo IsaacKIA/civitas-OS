@@ -92,6 +92,29 @@ import {
   type PermissionAction,
   type DatasetValidationReport
 } from './security.ts';
+import {
+  getSupabaseConfigInfo,
+  fetchCloudWorkspaceState,
+  pushCloudWorkspaceState,
+  subscribeToCloudWorkspace,
+  uploadDocumentToCloud,
+  listCloudDocuments,
+  type CloudDocumentRecord
+} from './supabase.ts';
+
+export interface CloudSyncState {
+  provider: 'supabase' | 'local';
+  status: 'idle' | 'syncing' | 'synced' | 'setup_required' | 'offline' | 'error';
+  url: string;
+  projectRef: string;
+  workspaceId: string;
+  sqlEditorUrl: string;
+  lastSyncedAt?: string;
+  lastSyncedBy?: string;
+  cloudVersion: number;
+  message?: string;
+  realtimeConnected: boolean;
+}
 
 export interface AuditLogEntry {
   id: string;
@@ -177,6 +200,7 @@ export interface UploadedDocumentPayload {
   amount: number;
   reference?: string; // MoMo/Bank Ref or Supplier Invoice Ref or Filename
   fileName?: string;
+  fileUrl?: string; // Supabase Storage public/archived document URL
   invoiceNo?: string; // Optional target invoice for payment receipt
   method?: PayMethod | string;
   paymentMethod?: PayMethod | string;
@@ -190,8 +214,23 @@ export class OpsStore {
   private isDemoSandbox = false;
   private strictSecurityMode = false;
   private listeners: Set<() => void> = new Set();
+  private cloudSync: CloudSyncState;
+  private cloudPushTimer: ReturnType<typeof setTimeout> | null = null;
+  private unsubscribeRealtime: (() => void) | null = null;
+  private applyingRemoteCloudState = false;
 
   constructor() {
+    const sbCfg = getSupabaseConfigInfo();
+    this.cloudSync = {
+      provider: sbCfg.configured ? 'supabase' : 'local',
+      status: sbCfg.configured ? 'idle' : 'offline',
+      url: sbCfg.url,
+      projectRef: sbCfg.projectRef,
+      workspaceId: sbCfg.workspaceId,
+      sqlEditorUrl: sbCfg.sqlEditorUrl,
+      cloudVersion: 0,
+      realtimeConnected: false
+    };
     this.state = this.loadInitialState();
     this.state.users = sanitizeUsersCredentials(
       this.state.users && this.state.users.length > 0 ? this.state.users : [...DEFAULT_USERS]
@@ -199,6 +238,27 @@ export class OpsStore {
     this.loadSessionUser();
     this.recalculateAll();
     this.syncFromServerIfAvailable();
+  }
+
+  public getCloudSyncState(): CloudSyncState {
+    return { ...this.cloudSync };
+  }
+
+  public async getCloudDocuments(limit = 30): Promise<CloudDocumentRecord[]> {
+    return listCloudDocuments(limit);
+  }
+
+  public async uploadDocumentFile(
+    file: File,
+    meta: { docType: string; entityId?: string; partyName?: string }
+  ): Promise<{ ok: boolean; publicUrl?: string; storagePath?: string; error?: string }> {
+    if (this.isDemoSandbox) {
+      return { ok: false, error: 'Cloud file storage is paused in Demo Sandbox mode.' };
+    }
+    return uploadDocumentToCloud(file, {
+      ...meta,
+      uploadedBy: this.getActorLabel()
+    });
   }
 
   public setStrictSecurityMode(enabled: boolean): void {
@@ -329,30 +389,211 @@ export class OpsStore {
   }
 
   private syncFromServerIfAvailable(): void {
-    if (typeof window !== 'undefined' && typeof fetch === 'function') {
-      fetch('/api/state')
-        .then(res => (res.ok ? res.json() : null))
-        .then(serverData => {
-          if (serverData && serverData.settings && Array.isArray(serverData.customers) && !this.isDemoSandbox) {
-            const localEmpty =
-              this.state.customers.length === 0 &&
-              this.state.invoices.length === 0 &&
-              serverData.customers.length > 0;
-            if (localEmpty) {
-              this.state = {
-                ...this.getEmptyState(),
-                ...serverData,
-                users: sanitizeUsersCredentials(serverData.users || [...DEFAULT_USERS])
-              };
-              this.recalculateAll();
-              this.notify();
+    if (typeof window === 'undefined' || typeof fetch !== 'function') {
+      return;
+    }
+
+    // 1. Primary Cloud Persistence: Supabase PostgreSQL + Realtime
+    if (this.cloudSync.provider === 'supabase' && !this.isDemoSandbox) {
+      void this.syncNowWithCloud('auto');
+    }
+
+    // 2. Local Dev Disk Persistence fallback (Vite middleware /api/state)
+    fetch('/api/state')
+      .then(res => (res.ok ? res.json() : null))
+      .then(serverData => {
+        if (serverData && serverData.settings && Array.isArray(serverData.customers) && !this.isDemoSandbox) {
+          const localEmpty =
+            this.state.customers.length === 0 &&
+            this.state.invoices.length === 0 &&
+            serverData.customers.length > 0;
+          if (localEmpty && this.cloudSync.status !== 'synced') {
+            this.state = {
+              ...this.getEmptyState(),
+              ...serverData,
+              users: sanitizeUsersCredentials(serverData.users || [...DEFAULT_USERS])
+            };
+            this.recalculateAll();
+            this.notify();
+          }
+        }
+      })
+      .catch(() => {
+        // Production Vercel or standalone mode — local Vite middleware not present
+      });
+  }
+
+  private ensureRealtimeSubscription(): void {
+    if (typeof window === 'undefined' || this.unsubscribeRealtime || this.isDemoSandbox) {
+      return;
+    }
+    this.unsubscribeRealtime = subscribeToCloudWorkspace(
+      snapshot => {
+        if (this.isDemoSandbox) return;
+        if (snapshot.version > this.cloudSync.cloudVersion && snapshot.state && snapshot.state.settings) {
+          this.applyingRemoteCloudState = true;
+          try {
+            this.state = {
+              ...this.getEmptyState(),
+              ...snapshot.state,
+              users: sanitizeUsersCredentials(
+                Array.isArray(snapshot.state.users) && snapshot.state.users.length > 0
+                  ? snapshot.state.users
+                  : [...DEFAULT_USERS]
+              ),
+              settings: { ...DEFAULT_SETTINGS, ...(snapshot.state.settings || {}) }
+            };
+            this.cloudSync = {
+              ...this.cloudSync,
+              status: 'synced',
+              cloudVersion: snapshot.version,
+              lastSyncedAt: snapshot.updatedAt,
+              lastSyncedBy: snapshot.updatedBy,
+              message: `Live update synced from ${snapshot.updatedBy}`
+            };
+            this.recalculateAll();
+            if (typeof window !== 'undefined' && window.localStorage) {
+              try {
+                window.localStorage.setItem(this.getActiveStorageKey(), JSON.stringify(this.state));
+              } catch {
+                // ignore quota errors
+              }
+            }
+            this.notify();
+          } finally {
+            this.applyingRemoteCloudState = false;
+          }
+        }
+      },
+      connected => {
+        this.cloudSync = { ...this.cloudSync, realtimeConnected: connected };
+        this.notify();
+      }
+    );
+  }
+
+  private scheduleCloudPush(): void {
+    if (
+      typeof window === 'undefined' ||
+      this.isDemoSandbox ||
+      this.applyingRemoteCloudState ||
+      this.cloudSync.provider !== 'supabase'
+    ) {
+      return;
+    }
+    if (this.cloudPushTimer) {
+      clearTimeout(this.cloudPushTimer);
+    }
+    this.cloudPushTimer = setTimeout(() => {
+      this.cloudPushTimer = null;
+      void this.syncNowWithCloud('push');
+    }, 450);
+  }
+
+  public async syncNowWithCloud(mode: 'auto' | 'push' | 'pull' = 'auto'): Promise<CloudSyncState> {
+    if (typeof window === 'undefined' || this.cloudSync.provider !== 'supabase') {
+      return this.getCloudSyncState();
+    }
+    if (this.isDemoSandbox) {
+      return this.getCloudSyncState();
+    }
+
+    this.cloudSync = { ...this.cloudSync, status: 'syncing', message: 'Syncing with Supabase...' };
+    this.notify();
+
+    if (mode === 'push') {
+      const nextVersion = (this.cloudSync.cloudVersion || 0) + 1;
+      const actor = this.getActorLabel();
+      const pushRes = await pushCloudWorkspaceState(this.state, actor, nextVersion);
+      if (pushRes.ok) {
+        this.cloudSync = {
+          ...this.cloudSync,
+          status: 'synced',
+          cloudVersion: pushRes.version || nextVersion,
+          lastSyncedAt: pushRes.updatedAt || new Date().toISOString(),
+          lastSyncedBy: actor,
+          message: 'All ledgers synced to Supabase Cloud'
+        };
+        this.ensureRealtimeSubscription();
+      } else if (pushRes.needsSchema) {
+        this.cloudSync = {
+          ...this.cloudSync,
+          status: 'setup_required',
+          message: pushRes.error
+        };
+      } else {
+        this.cloudSync = {
+          ...this.cloudSync,
+          status: 'error',
+          message: pushRes.error || 'Cloud sync push failed'
+        };
+      }
+      this.notify();
+      return this.getCloudSyncState();
+    }
+
+    // Pull or Auto mode: fetch remote first
+    const fetchRes = await fetchCloudWorkspaceState();
+    if (!fetchRes.ok) {
+      this.cloudSync = {
+        ...this.cloudSync,
+        status: fetchRes.needsSchema ? 'setup_required' : 'offline',
+        message: fetchRes.error || 'Could not reach Supabase'
+      };
+      this.notify();
+      return this.getCloudSyncState();
+    }
+
+    const snap = fetchRes.snapshot;
+    if (snap && snap.state && snap.state.settings) {
+      const shouldHydrate =
+        mode === 'pull' ||
+        snap.version > this.cloudSync.cloudVersion ||
+        (this.state.customers.length === 0 &&
+          this.state.invoices.length === 0 &&
+          (snap.state.customers?.length > 0 || snap.state.invoices?.length > 0 || (snap.state.auditLogs?.length || 0) > 0));
+
+      if (shouldHydrate) {
+        this.applyingRemoteCloudState = true;
+        try {
+          this.state = {
+            ...this.getEmptyState(),
+            ...snap.state,
+            users: sanitizeUsersCredentials(
+              Array.isArray(snap.state.users) && snap.state.users.length > 0
+                ? snap.state.users
+                : [...DEFAULT_USERS]
+            ),
+            settings: { ...DEFAULT_SETTINGS, ...(snap.state.settings || {}) }
+          };
+          this.recalculateAll();
+          if (typeof window !== 'undefined' && window.localStorage) {
+            try {
+              window.localStorage.setItem(this.getActiveStorageKey(), JSON.stringify(this.state));
+            } catch {
+              // ignore quota errors
             }
           }
-        })
-        .catch(() => {
-          // Offline / standalone mode fallback
-        });
+        } finally {
+          this.applyingRemoteCloudState = false;
+        }
+      }
+
+      this.cloudSync = {
+        ...this.cloudSync,
+        status: 'synced',
+        cloudVersion: snap.version,
+        lastSyncedAt: snap.updatedAt,
+        lastSyncedBy: snap.updatedBy,
+        message: 'Connected & synced with Supabase Cloud'
+      };
+      this.ensureRealtimeSubscription();
+      this.notify();
+      return this.getCloudSyncState();
     }
+
+    // Cloud table exists & is empty -> seed it automatically with current local state
+    return this.syncNowWithCloud('push');
   }
 
   public getEmptyState(): OpsDatabaseState {
@@ -407,8 +648,9 @@ export class OpsStore {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(this.state)
       }).catch(() => {
-        // Offline fallback
+        // Offline / Vercel production fallback
       });
+      this.scheduleCloudPush();
     }
     this.notify();
   }
@@ -2195,6 +2437,7 @@ export class OpsStore {
       : 'Mobile money';
 
     const relatedEntries: string[] = [];
+    const cloudFileNote = payload.fileUrl ? ` • Cloud File: ${payload.fileUrl}` : '';
 
     const ensureCustomerAndProperty = (): { customer: Customer; property: Property } => {
       let customer = this.state.customers.find(
@@ -2287,7 +2530,7 @@ export class OpsStore {
           status: 'Sent',
           discountAmount: 0,
           discountApproval: 'Not required',
-          notes: payload.description || `Uploaded quotation (${payload.reference || payload.fileName || service.service})`
+          notes: `${payload.description || `Uploaded quotation (${payload.reference || payload.fileName || service.service})`}${cloudFileNote}`
         },
         [
           {
@@ -2341,7 +2584,7 @@ export class OpsStore {
         divisionIfNoJob: service.division,
         amountBeforeTax: amount,
         cancelled: 'No',
-        notes: payload.description || `${service.service} (${payload.reference || payload.fileName || 'Uploaded Invoice'})`
+        notes: `${payload.description || `${service.service} (${payload.reference || payload.fileName || 'Uploaded Invoice'})`}${cloudFileNote}`
       });
       relatedEntries.push(`Tax Invoice ${invoiceNo}`);
 
@@ -2408,7 +2651,8 @@ export class OpsStore {
         reference: refCode,
         receivedBy: this.getActorLabel(),
         reconciliationStatus: 'Reconciled',
-        reconciledDate: dateStr
+        reconciledDate: dateStr,
+        notes: payload.fileUrl ? `Cloud Receipt Archive: ${payload.fileUrl}` : undefined
       });
       relatedEntries.push(`Official Receipt ${paymentId} -> ${targetInvoice.invoiceNo}`);
 
@@ -2450,9 +2694,9 @@ export class OpsStore {
       paymentMethod: normalizedMethod,
       paymentStatus: 'Unpaid',
       approvalStatus: 'Not required',
-      evidenceReference: refCode,
+      evidenceReference: payload.fileUrl || refCode,
       fundingSource: 'Operations (customer receipts)',
-      notes: payload.description || 'Uploaded expense receipt'
+      notes: `${payload.description || 'Uploaded expense receipt'}${cloudFileNote}`
     });
 
     const createdExp = this.state.expenses.find(e => e.expenseId === expenseId);

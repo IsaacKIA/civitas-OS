@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { OpsStore } from './store.ts';
 import { createDemoState } from './demo-data.ts';
 import { roundMoney } from './calculations.ts';
+import { getSupabaseConfigInfo, isMissingTableError } from './supabase.ts';
 
 describe('Civitas Operations & Financial Control System — Version 2.1 Suite', () => {
 
@@ -878,6 +879,43 @@ describe('Civitas Operations & Financial Control System — Version 2.1 Suite', 
       assert.strictEqual(t.status, 'RECONCILED', `Control total ${t.name} must remain RECONCILED`);
       assert.strictEqual(t.countOrValue, 0.00, `Difference for ${t.name} must remain 0.00`);
     });
+  });
+
+  it('Supabase Cloud Persistence & Storage: Configured endpoint, graceful missing-table detection, and cloud file URL archiving', () => {
+    const cfg = getSupabaseConfigInfo();
+    assert.strictEqual(cfg.configured, true, 'Supabase must be configured');
+    assert.strictEqual(cfg.projectRef, 'bkjhlivrqwluvkcgdmsx');
+    assert.strictEqual(cfg.url, 'https://bkjhlivrqwluvkcgdmsx.supabase.co');
+    assert.strictEqual(cfg.workspaceId, 'civitas-prod');
+
+    assert.strictEqual(isMissingTableError({ code: 'PGRST205', message: 'Could not find the table' }), true);
+    assert.strictEqual(isMissingTableError({ code: '42P01', message: 'relation does not exist' }), true);
+    assert.strictEqual(isMissingTableError({ code: '23505', message: 'duplicate key' }), false);
+
+    const store = new OpsStore();
+    store.loadState(createDemoState());
+    store.authenticateUser('admin@civitasestate.com', '2026');
+
+    const cloudState = store.getCloudSyncState();
+    assert.strictEqual(cloudState.provider, 'supabase');
+    assert.strictEqual(cloudState.projectRef, 'bkjhlivrqwluvkcgdmsx');
+
+    // Verify Smart Document Upload preserves Supabase Storage file URL on posted Expense voucher
+    const cloudUrl = 'https://bkjhlivrqwluvkcgdmsx.supabase.co/storage/v1/object/public/civitas-documents/civitas-prod/expense_receipt/sample.pdf';
+    const res = store.autoPostUploadedDocument({
+      docType: 'expense_receipt',
+      partyName: 'Melcom Hardware Accra',
+      description: 'Plumbing sealants & valves',
+      amount: 320,
+      date: '2026-09-02',
+      category: 'Materials',
+      fileName: 'melcom_receipt.pdf',
+      fileUrl: cloudUrl
+    });
+
+    const exp = store.getState().expenses.find(e => e.expenseId === res.primaryId)!;
+    assert.strictEqual(exp.evidenceReference, cloudUrl, 'Expense evidenceReference must store Supabase Storage URL');
+    assert.ok((exp.notes || '').includes(cloudUrl), 'Expense notes must include cloud archive URL');
   });
 
 });

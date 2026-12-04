@@ -5,6 +5,7 @@
  */
 
 import { opsStore, type OpsDatabaseState, type UploadedDocumentPayload } from './store.ts';
+import { SUPABASE_SETUP_SQL } from './supabase-sql.ts';
 import { createDemoState } from './demo-data.ts';
 import { roundMoney, formatYMD } from './calculations.ts';
 import {
@@ -313,6 +314,36 @@ class OpsApp {
                   </button>
                 </div>
               ` : ''}
+
+              ${!opsStore.isDemoMode() ? (() => {
+                const cs = opsStore.getCloudSyncState();
+                const dotColor =
+                  cs.status === 'synced' ? '#16a34a' :
+                  cs.status === 'syncing' ? '#2563eb' :
+                  cs.status === 'setup_required' ? '#d97706' :
+                  cs.status === 'error' ? '#dc2626' : '#64748b';
+                const bg =
+                  cs.status === 'synced' ? '#f0fdf4' :
+                  cs.status === 'syncing' ? '#eff6ff' :
+                  cs.status === 'setup_required' ? '#fffbeb' :
+                  cs.status === 'error' ? '#fef2f2' : '#f8fafc';
+                const border =
+                  cs.status === 'synced' ? '#bbf7d0' :
+                  cs.status === 'syncing' ? '#bfdbfe' :
+                  cs.status === 'setup_required' ? '#fde68a' :
+                  cs.status === 'error' ? '#fecaca' : '#e2e8f0';
+                const label =
+                  cs.status === 'synced' ? (cs.realtimeConnected ? 'Supabase Live' : 'Supabase Synced') :
+                  cs.status === 'syncing' ? 'Syncing Cloud...' :
+                  cs.status === 'setup_required' ? 'Supabase Setup Needed' :
+                  cs.status === 'error' ? 'Cloud Sync Retry' : 'Cloud Connecting';
+                return `
+                  <button id="btnCloudSyncControl" type="button" title="${this.escapeHtml(cs.message || 'Manage Supabase Cloud Sync & Storage')}" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid ${border}; background: ${bg}; color: #0f172a; font-size: 11px; font-weight: 700; cursor: pointer;">
+                    <span style="width: 7px; height: 7px; border-radius: 50%; background: ${dotColor}; display: inline-block;"></span>
+                    <span>${label}</span>
+                  </button>
+                `;
+              })() : ''}
 
               ${opsStore.canCurrentUser('MANAGE_INVOICES_PAYMENTS') || opsStore.canCurrentUser('MANAGE_CUSTOMERS_QUOTES') || opsStore.canCurrentUser('RECORD_EXPENSE') ? `
                 <button id="btnSmartUploadDoc" class="btn-brand-outline" style="font-size: 12px; padding: 7px 14px; border-radius: 999px; border-color: #075545; color: #075545; font-weight: 700;">
@@ -2879,6 +2910,7 @@ class OpsApp {
     document.getElementById('btnNewInspection')?.addEventListener('click', () => this.showNewInspectionModal());
     document.getElementById('btnNewUser')?.addEventListener('click', () => this.showNewUserModal());
     document.getElementById('btnTopbarAddUser')?.addEventListener('click', () => this.showNewUserModal());
+    document.getElementById('btnCloudSyncControl')?.addEventListener('click', () => this.showCloudSyncModal());
     document.getElementById('btnNewFounderCapital')?.addEventListener('click', () => this.showNewFundingModal('Founder capital'));
     document.getElementById('btnNewFounderDrawing')?.addEventListener('click', () => this.showNewFundingModal('Founder drawing'));
     document.getElementById('btnNewGrantOrLoan')?.addEventListener('click', () => this.showNewFundingModal('Bank / Microfinance Loan'));
@@ -4654,6 +4686,7 @@ An official PDF condition report is available upon request. Thank you for choosi
     this.showModal(modalHtml, () => {
       let batchRows: Array<UploadedDocumentPayload & { selected: boolean }> = [];
       let uploadedFileName = '';
+      let selectedFileObj: File | null = null;
 
       const docTypeEl = document.getElementById('uplDocType') as HTMLSelectElement;
       const partyEl = document.getElementById('uplPartyName') as HTMLInputElement;
@@ -4758,6 +4791,7 @@ An official PDF condition report is available upon request. Thank you for choosi
       fileInput?.addEventListener('change', () => {
         const file = fileInput.files?.[0];
         if (!file) return;
+        selectedFileObj = file;
         uploadedFileName = file.name;
         const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
 
@@ -4881,12 +4915,24 @@ An official PDF condition report is available upon request. Thank you for choosi
         updatePreview();
       });
 
-      document.getElementById('formSmartUpload')?.addEventListener('submit', (ev) => {
+      document.getElementById('formSmartUpload')?.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         try {
           const openPrintSuite = (document.getElementById('chkUplOpenPrintSuite') as HTMLInputElement)?.checked;
           const createdDocKeys: string[] = [];
           let lastSummary = '';
+          let cloudFileUrl: string | undefined;
+
+          // If a real document file was attached & Supabase Storage is active, archive it to civitas-documents bucket
+          if (selectedFileObj && !opsStore.isDemoMode()) {
+            const upRes = await opsStore.uploadDocumentFile(selectedFileObj, {
+              docType: docTypeEl.value,
+              partyName: partyEl.value.trim() || undefined
+            });
+            if (upRes.ok && upRes.publicUrl) {
+              cloudFileUrl = upRes.publicUrl;
+            }
+          }
 
           if (batchRows.length > 0) {
             const selected = batchRows.filter(r => r.selected);
@@ -4895,13 +4941,13 @@ An official PDF condition report is available upon request. Thank you for choosi
               return;
             }
             for (const row of selected) {
-              const res = opsStore.autoPostUploadedDocument(row);
+              const res = opsStore.autoPostUploadedDocument({ ...row, fileUrl: cloudFileUrl });
               lastSummary = res.summary;
               if (res.documentType === 'quote') createdDocKeys.push(`quote:${res.primaryId}`);
               else if (res.documentType === 'invoice') createdDocKeys.push(`invoice:${res.primaryId}`);
               else if (res.documentType === 'receipt') createdDocKeys.push(`receipt:${res.primaryId}`);
             }
-            lastSummary = `Auto-posted ${selected.length} batch document(s) & reconciled all ledgers.`;
+            lastSummary = `Auto-posted ${selected.length} batch document(s)${cloudFileUrl ? ' + archived file to Supabase Storage' : ''} & reconciled all ledgers.`;
           } else {
             const payload: UploadedDocumentPayload = {
               docType: docTypeEl.value as UploadedDocumentPayload['docType'],
@@ -4914,10 +4960,11 @@ An official PDF condition report is available upon request. Thank you for choosi
               paymentMethod: methodEl.value as any,
               reference: refEl.value.trim(),
               fileName: uploadedFileName || undefined,
+              fileUrl: cloudFileUrl,
               autoRecordReceiptForInvoice: docTypeEl.value === 'invoice' && Boolean(chkAutoReceipt?.checked)
             };
             const res = opsStore.autoPostUploadedDocument(payload);
-            lastSummary = `${res.summary} (${res.relatedEntries.join(' · ')})`;
+            lastSummary = `${res.summary}${cloudFileUrl ? ' • File archived in Supabase Storage' : ''} (${res.relatedEntries.join(' · ')})`;
             if (res.documentType === 'quote') createdDocKeys.push(`quote:${res.primaryId}`);
             else if (res.documentType === 'invoice') createdDocKeys.push(`invoice:${res.primaryId}`);
             else if (res.documentType === 'receipt') createdDocKeys.push(`receipt:${res.primaryId}`);
@@ -5159,6 +5206,124 @@ An official PDF condition report is available upon request. Thank you for choosi
         } catch (err: any) {
           alert(err?.message || 'Could not post financing transaction');
         }
+      });
+    });
+  }
+
+  private showCloudSyncModal(): void {
+    const cs = opsStore.getCloudSyncState();
+    const statusBadgeClass =
+      cs.status === 'synced' ? 'badge-ok' :
+      cs.status === 'setup_required' ? 'badge-pending' :
+      cs.status === 'error' ? 'badge-attention' : 'badge-reconciled';
+
+    const modalHtml = `
+      <div class="ops-modal-backdrop" id="opsModal">
+        <div class="ops-modal-content" style="max-width: 720px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px;">
+            <div>
+              <h3 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">Supabase Cloud Persistence &amp; Storage</h3>
+              <p style="font-size: 12px; color: #64748b; margin: 0;">Multi-Device PostgreSQL Sync, Realtime Broadcast &amp; Receipt File Archiving</p>
+            </div>
+            <span class="ops-badge ${statusBadgeClass}">${cs.status.toUpperCase().replace('_', ' ')}</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; font-size: 12px;">
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Supabase Endpoint</div>
+              <div style="font-family: monospace; font-weight: 700; color: #0f172a; margin-top: 3px; word-break: break-all;">${this.escapeHtml(cs.url)}</div>
+            </div>
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Workspace &amp; Live Domain</div>
+              <div style="font-weight: 700; color: #075545; margin-top: 3px;">${this.escapeHtml(cs.workspaceId)} &bull; mos.civitasestate.com</div>
+            </div>
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Cloud Version &amp; Realtime</div>
+              <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">v${cs.cloudVersion} &bull; ${cs.realtimeConnected ? '🟢 Realtime Connected' : '⚪ Standby'}</div>
+            </div>
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+              <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Last Synced</div>
+              <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">${cs.lastSyncedAt ? cs.lastSyncedAt.replace('T', ' ').slice(0, 19) + ' UTC' : 'Not yet synced'}</div>
+            </div>
+          </div>
+
+          ${cs.message ? `
+            <div style="background: ${cs.status === 'setup_required' ? '#fffbeb' : cs.status === 'synced' ? '#f0fdf4' : '#f8fafc'}; border: 1px solid ${cs.status === 'setup_required' ? '#fde68a' : cs.status === 'synced' ? '#bbf7d0' : '#e2e8f0'}; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #0f172a;">
+              <strong>Status Detail:</strong> ${this.escapeHtml(cs.message)}
+            </div>
+          ` : ''}
+
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
+            <button type="button" id="btnCloudPullSync" class="btn-brand-primary" style="font-size: 12px; padding: 8px 14px;">🔄 Sync Now (Pull &amp; Verify)</button>
+            <button type="button" id="btnCloudForcePush" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px;">☁️ Push Local State to Cloud</button>
+            <button type="button" id="btnCopySupabaseSql" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; border-color: #1d4ed8; color: #1d4ed8;">📋 Copy One-Time Setup SQL</button>
+            <a href="${cs.sqlEditorUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">⚡ Open Supabase SQL Editor &nearr;</a>
+          </div>
+
+          <div style="margin-bottom: 14px;">
+            <div style="font-size: 11px; font-weight: 800; color: #075545; text-transform: uppercase; margin-bottom: 6px;">Cloud Archived Documents (civitas-documents bucket)</div>
+            <div id="cloudDocsListBox" style="max-height: 150px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: #64748b; background: #ffffff;">
+              Loading archived receipts &amp; invoices...
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: flex-end;">
+            <button type="button" id="btnModalCancel" class="btn-brand-outline">Close</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.showModal(modalHtml, () => {
+      document.getElementById('btnCloudPullSync')?.addEventListener('click', async () => {
+        const res = await opsStore.syncNowWithCloud('pull');
+        this.closeModal();
+        this.showToast(
+          res.status === 'synced' ? 'Supabase Synced' : 'Cloud Sync Status',
+          res.message || `Status: ${res.status}`,
+          res.status === 'synced' ? 'success' : 'error'
+        );
+      });
+
+      document.getElementById('btnCloudForcePush')?.addEventListener('click', async () => {
+        const res = await opsStore.syncNowWithCloud('push');
+        this.closeModal();
+        this.showToast(
+          res.status === 'synced' ? 'Cloud Backup Pushed' : 'Cloud Push Status',
+          res.message || `Status: ${res.status}`,
+          res.status === 'synced' ? 'success' : 'error'
+        );
+      });
+
+      document.getElementById('btnCopySupabaseSql')?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
+          this.showToast(
+            'SQL Copied to Clipboard',
+            'Paste into Supabase SQL Editor and click Run, then click "Sync Now" here.'
+          );
+        } catch {
+          prompt('Copy this SQL and run it in Supabase SQL Editor:', SUPABASE_SETUP_SQL);
+        }
+      });
+
+      // Load archived documents asynchronously
+      opsStore.getCloudDocuments(15).then(docs => {
+        const box = document.getElementById('cloudDocsListBox');
+        if (!box) return;
+        if (docs.length === 0) {
+          box.innerHTML = 'No files uploaded to <code>civitas-documents</code> yet. Attach a PDF/JPG/PNG in <strong>Upload Quote / Invoice / Receipt</strong> to archive documents in the cloud.';
+          return;
+        }
+        box.innerHTML = docs.map(d => `
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #f1f5f9;">
+            <div>
+              <strong style="color: #0f172a;">${this.escapeHtml(d.file_name)}</strong>
+              <span style="margin-left: 6px; font-size: 10px; color: #64748b;">(${this.escapeHtml(d.doc_type)}${d.party_name ? ' · ' + this.escapeHtml(d.party_name) : ''})</span>
+            </div>
+            ${d.public_url ? `<a href="${this.escapeHtml(d.public_url)}" target="_blank" rel="noopener" style="color: #075545; font-weight: 700; text-decoration: none;">Open &nearr;</a>` : ''}
+          </div>
+        `).join('');
       });
     });
   }
