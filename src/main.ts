@@ -5,28 +5,14 @@
  */
 
 import { opsStore, type OpsDatabaseState, type UploadedDocumentPayload } from './store.ts';
-import { SUPABASE_SETUP_SQL } from './supabase-sql.ts';
 import { icon } from './icons.ts';
-import { createDemoState } from './demo-data.ts';
 import { roundMoney, formatYMD } from './calculations.ts';
-import {
-  renderPrintQuoteHtml,
-  renderPrintInvoiceHtml,
-  renderPrintReceiptHtml,
-  renderPrintMonthlyReportHtml,
-  renderPrintInspectionHtml
-} from './reports.ts';
-import {
-  exportManagementAccountsCsv,
-  exportInvoicesCsv,
-  exportPaymentsAndWhtCsv,
-  exportExpensesCsv,
-  exportFundingAndCapitalCsv,
-  exportAuditLogCsv,
-  downloadCsvFile,
-  datedExportName
-} from './exports.ts';
 import type { Customer, Property, Enquiry, Quote, Job, Assignment, Contractor, Invoice, Payment, Expense, PropertyInspection, SystemUser, UserRole, UserDepartment, FundingLine, FundSourceType, Asset, MaintenanceLog, RiskItem, ComplianceItem, Incident } from './types.ts';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 type ScreenMode = 'landing' | 'login' | 'dashboard';
 
@@ -71,11 +57,94 @@ class OpsApp {
   private dashboardTimeframe: '30d' | 'quarter' | 'ytd' = 'ytd';
   private jobsViewMode: 'table' | 'board' = 'table';
   private darkMode: boolean = false;
+  private deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+  private isStandalonePwa: boolean = false;
+  private isIosSafari: boolean = false;
+  private isOffline: boolean = false;
+  private pendingShortcut: string | null = null;
 
   private isLocalDevHost(): boolean {
     if (typeof window === 'undefined') return false;
     const h = window.location.hostname;
     return h === 'localhost' || h === '127.0.0.1';
+  }
+
+  private initPwaAndConnectivity(): void {
+    if (typeof window === 'undefined') return;
+
+    this.isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    this.isStandalonePwa =
+      window.matchMedia?.('(display-mode: standalone)')?.matches === true ||
+      (window.navigator as any)?.standalone === true;
+    const ua = window.navigator.userAgent || '';
+    this.isIosSafari =
+      /iPad|iPhone|iPod/.test(ua) &&
+      !(window as any).MSStream &&
+      !this.isStandalonePwa;
+
+    // Parse PWA Home Screen shortcut deep-link (/?shortcut=inspection | invoices)
+    const params = new URLSearchParams(window.location.search);
+    const sc = params.get('shortcut');
+    if (sc === 'inspection' || sc === 'invoices') {
+      this.pendingShortcut = sc;
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    // Register security-first Service Worker (static shell & hashed chunks only)
+    if ('serviceWorker' in navigator && !this.isLocalDevHost()) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+          // Graceful no-op in restricted webviews
+        });
+      });
+    }
+
+    // Capture Android / Chrome / Edge PWA install prompt
+    window.addEventListener('beforeinstallprompt', (ev) => {
+      ev.preventDefault();
+      this.deferredInstallPrompt = ev as BeforeInstallPromptEvent;
+      this.render();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      this.deferredInstallPrompt = null;
+      this.isStandalonePwa = true;
+      this.showToast('Civitas MOS Installed', 'You can now launch Civitas directly from your Home Screen.', 'success');
+      this.render();
+    });
+
+    // Live offline / reconnect resilience for Ghana field sites
+    window.addEventListener('offline', () => {
+      this.isOffline = true;
+      this.showToast('Working Offline', 'Entries are saved safely on this device and will sync to Supabase once signal returns.', 'warning');
+      this.render();
+    });
+
+    window.addEventListener('online', () => {
+      const wasOffline = this.isOffline;
+      this.isOffline = false;
+      if (wasOffline) {
+        this.showToast('Back Online', 'Connection restored — syncing latest field records with Supabase Cloud.', 'success');
+        if (!opsStore.isDemoMode()) {
+          void opsStore.syncNowWithCloud('auto');
+        }
+      }
+      this.render();
+    });
+  }
+
+  private applyPendingShortcutIfReady(): void {
+    if (!this.pendingShortcut || this.screenMode !== 'dashboard' || !opsStore.getCurrentUser()) return;
+    const sc = this.pendingShortcut;
+    this.pendingShortcut = null;
+    if (sc === 'inspection') {
+      this.currentTab = 'operations';
+      this.render();
+      setTimeout(() => this.showNewInspectionModal(), 80);
+    } else if (sc === 'invoices') {
+      this.currentTab = 'receivables';
+      this.render();
+    }
   }
 
   constructor(mountId: string) {
@@ -89,6 +158,8 @@ class OpsApp {
       document.documentElement.dataset.theme = this.darkMode ? 'dark' : 'light';
     }
 
+    this.initPwaAndConnectivity();
+
     // Listen to changes in the store
     opsStore.subscribe(() => {
       this.render();
@@ -97,8 +168,9 @@ class OpsApp {
     // Restore authenticated Supabase Management session if already signed in
     if (typeof window !== 'undefined') {
       void opsStore.restoreCloudAuthSession().then(restored => {
-        if (restored && this.screenMode === 'login') {
+        if (restored && (this.screenMode === 'login' || (this.screenMode === 'landing' && (this.isStandalonePwa || this.pendingShortcut)))) {
           this.setScreen('dashboard');
+          this.applyPendingShortcutIfReady();
         }
       });
     }
@@ -152,6 +224,9 @@ class OpsApp {
     this.loginError = '';
     this.screenMode = mode;
     this.render();
+    if (mode === 'dashboard') {
+      this.applyPendingShortcutIfReady();
+    }
   }
 
   public render(): void {
@@ -413,6 +488,18 @@ class OpsApp {
                   </button>
                 `;
               })() : ''}
+
+              ${this.isOffline ? `
+                <span title="Device is offline — entries save locally and auto-sync once signal returns" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; font-size: 11px; font-weight: 700;">
+                  ${icon('wifiOff', 13)} Offline (Local Save)
+                </span>
+              ` : ''}
+
+              ${(this.deferredInstallPrompt || this.isIosSafari) && !this.isStandalonePwa ? `
+                <button type="button" id="btnInstallPwa" class="btn-brand-outline" title="Install Civitas MOS on your phone or desktop for instant field access" style="font-size: 11.5px; padding: 6px 12px; border-radius: 999px; font-weight: 700;">
+                  ${icon('smartphone', 13)} Install App
+                </button>
+              ` : ''}
 
               <button type="button" id="btnToggleTheme" class="theme-icon-btn" title="${this.darkMode ? 'Switch to Light Ivory Theme' : 'Switch to Heritage Forest Dark Theme'}" aria-label="Toggle color theme">
                 ${this.darkMode ? icon('sun', 15) : icon('moon', 15)}
@@ -698,7 +785,8 @@ class OpsApp {
       this.setScreen('dashboard');
     });
 
-    document.getElementById('btnHeroDemoLogin')?.addEventListener('click', () => {
+    document.getElementById('btnHeroDemoLogin')?.addEventListener('click', async () => {
+      const { createDemoState } = await import('./demo-data.ts');
       opsStore.setDemoSandboxMode(true, createDemoState);
       opsStore.loginAsUser('U0001');
       this.setScreen('dashboard');
@@ -747,7 +835,8 @@ class OpsApp {
       }
     });
 
-    document.getElementById('btnLaunchIsolatedDemo')?.addEventListener('click', () => {
+    document.getElementById('btnLaunchIsolatedDemo')?.addEventListener('click', async () => {
+      const { createDemoState } = await import('./demo-data.ts');
       opsStore.setDemoSandboxMode(true, createDemoState);
       opsStore.loginAsUser('U0001');
       this.loginError = '';
@@ -3465,6 +3554,7 @@ class OpsApp {
         confirmLabel: 'Load Demo Data'
       });
       if (ok) {
+        const { createDemoState } = await import('./demo-data.ts');
         opsStore.loadState(createDemoState());
         this.showToast('Demo Dataset Loaded', 'All operational registers and 52 financial controls have been recalculated.', 'success');
       }
@@ -3695,29 +3785,58 @@ class OpsApp {
       this.showCompanySettingsModal();
     });
 
-    // 1-Click Excel / CSV Exports (Accountant, GRA & NEIP Audit Pack)
-    document.getElementById('btnExportMgmtCsv')?.addEventListener('click', () => {
+    // PWA Install App trigger (Android/Chrome native prompt or iOS Safari guide)
+    document.getElementById('btnInstallPwa')?.addEventListener('click', async () => {
+      if (this.deferredInstallPrompt) {
+        try {
+          await this.deferredInstallPrompt.prompt();
+          const choice = await this.deferredInstallPrompt.userChoice;
+          if (choice.outcome === 'accepted') {
+            this.deferredInstallPrompt = null;
+            this.render();
+          }
+        } catch {
+          this.showToast('Install Cancelled', 'You can install Civitas MOS anytime from your browser menu.', 'info');
+        }
+      } else if (this.isIosSafari) {
+        await this.showConfirmDialog({
+          title: 'Install Civitas MOS on iPhone / iPad',
+          message: '1. Tap the Share button (square with upward arrow) at the bottom of Safari.\n2. Scroll down and tap "Add to Home Screen".\n3. Tap "Add" — Civitas MOS will open full-screen like a native app for fast Property Watch inspections.',
+          confirmLabel: 'Got It',
+          cancelLabel: 'Close'
+        });
+      }
+    });
+
+    // 1-Click Excel / CSV Exports (Lazy-loaded on demand to keep mobile initial bundle small)
+    document.getElementById('btnExportMgmtCsv')?.addEventListener('click', async () => {
+      const { exportManagementAccountsCsv, downloadCsvFile, datedExportName } = await import('./exports.ts');
       const csv = exportManagementAccountsCsv(opsStore.getState(), opsStore.getManagementAccounts());
       downloadCsvFile(datedExportName('Management_Accounts'), csv);
       this.showToast('Excel/CSV Exported', '12-Month Management Accounts downloaded.');
     });
-    document.getElementById('btnExportInvoicesCsv')?.addEventListener('click', () => {
+    document.getElementById('btnExportInvoicesCsv')?.addEventListener('click', async () => {
+      const { exportInvoicesCsv, downloadCsvFile, datedExportName } = await import('./exports.ts');
       downloadCsvFile(datedExportName('Invoices_Receivables'), exportInvoicesCsv(opsStore.getState()));
       this.showToast('Excel/CSV Exported', 'Invoices & Receivables Ageing register downloaded.');
     });
-    document.getElementById('btnExportPaymentsCsv')?.addEventListener('click', () => {
+    document.getElementById('btnExportPaymentsCsv')?.addEventListener('click', async () => {
+      const { exportPaymentsAndWhtCsv, downloadCsvFile, datedExportName } = await import('./exports.ts');
       downloadCsvFile(datedExportName('Receipts_GRA_WHT'), exportPaymentsAndWhtCsv(opsStore.getState()));
       this.showToast('Excel/CSV Exported', 'Cash Receipts & 7.5% GRA WHT Schedule downloaded.');
     });
-    document.getElementById('btnExportExpensesCsv')?.addEventListener('click', () => {
+    document.getElementById('btnExportExpensesCsv')?.addEventListener('click', async () => {
+      const { exportExpensesCsv, downloadCsvFile, datedExportName } = await import('./exports.ts');
       downloadCsvFile(datedExportName('Expenses_Grant_Spend'), exportExpensesCsv(opsStore.getState()));
       this.showToast('Excel/CSV Exported', 'Expenses & Grant Utilisation register downloaded.');
     });
-    document.getElementById('btnExportFundingCsv')?.addEventListener('click', () => {
+    document.getElementById('btnExportFundingCsv')?.addEventListener('click', async () => {
+      const { exportFundingAndCapitalCsv, downloadCsvFile, datedExportName } = await import('./exports.ts');
       downloadCsvFile(datedExportName('Capital_Grants_Loans'), exportFundingAndCapitalCsv(opsStore.getState()));
       this.showToast('Excel/CSV Exported', 'Capital, Grants, Loans & Founder Drawings ledger downloaded.');
     });
-    document.getElementById('btnExportAuditCsv')?.addEventListener('click', () => {
+    document.getElementById('btnExportAuditCsv')?.addEventListener('click', async () => {
+      const { exportAuditLogCsv, downloadCsvFile, datedExportName } = await import('./exports.ts');
       downloadCsvFile(datedExportName('Immutable_Audit_Trail'), exportAuditLogCsv(opsStore.getState()));
       this.showToast('Excel/CSV Exported', 'Cryptographic Audit Trail exported for external review.');
     });
@@ -3838,12 +3957,13 @@ class OpsApp {
       this.setScreen('login');
     });
 
-    document.getElementById('btnToggleSandboxMode')?.addEventListener('click', () => {
+    document.getElementById('btnToggleSandboxMode')?.addEventListener('click', async () => {
       if (opsStore.isDemoMode()) {
         opsStore.setDemoSandboxMode(false);
         opsStore.logout('Exited Demo Sandbox Mode');
         this.setScreen('login');
       } else {
+        const { createDemoState } = await import('./demo-data.ts');
         opsStore.setDemoSandboxMode(true, createDemoState);
         opsStore.loginAsUser('U0001');
         this.render();
@@ -4328,12 +4448,14 @@ An official PDF condition report is available upon request. Thank you for choosi
   }
 
   // ==========================================
-  // PRINT EXECUTION
+  // PRINT EXECUTION (Lazy-loaded PDF templates for fast mobile startup)
   // ==========================================
-  private printQuote(quoteId: string): void {
+  private async printQuote(quoteId: string): Promise<void> {
     const state = opsStore.getState();
     const q = state.quotes.find(item => item.quoteId === quoteId);
     if (!q) { this.showToast('Not Found', 'Quotation could not be found.', 'error'); return; }
+    const preWin = window.open('', '_blank');
+    const { renderPrintQuoteHtml } = await import('./reports.ts');
     const c = state.customers.find(item => item.customerId === q.customerId) || {
       customerId: q.customerId,
       customerName: q.customerName || 'Client',
@@ -4344,13 +4466,15 @@ An official PDF condition report is available upon request. Thank you for choosi
     const p = state.properties.find(item => item.propertyId === q.propertyId);
 
     const html = renderPrintQuoteHtml(q, state.quoteLines, c, p, state.settings);
-    this.openPrintWindow(html);
+    this.openPrintWindow(html, preWin);
   }
 
-  private printInvoice(invoiceNo: string): void {
+  private async printInvoice(invoiceNo: string): Promise<void> {
     const state = opsStore.getState();
     const inv = state.invoices.find(item => item.invoiceNo === invoiceNo);
     if (!inv) { this.showToast('Not Found', 'Invoice could not be found.', 'error'); return; }
+    const preWin = window.open('', '_blank');
+    const { renderPrintInvoiceHtml } = await import('./reports.ts');
     const c: Customer = state.customers.find(item => item.customerId === inv.customerId) || {
       customerId: inv.customerId,
       customerName: inv.customerName || 'Client',
@@ -4367,34 +4491,40 @@ An official PDF condition report is available upon request. Thank you for choosi
     };
 
     const html = renderPrintInvoiceHtml(inv, c, state.payments, state.settings);
-    this.openPrintWindow(html);
+    this.openPrintWindow(html, preWin);
   }
 
-  private printMonthly(monthIdx: number): void {
+  private async printMonthly(monthIdx: number): Promise<void> {
+    const preWin = window.open('', '_blank');
+    const { renderPrintMonthlyReportHtml } = await import('./reports.ts');
     const state = opsStore.getState();
     const mgmt = opsStore.getManagementAccounts();
     const m = mgmt.months[monthIdx] || mgmt.months[0];
     const evalData = opsStore.getChecksEvaluation();
 
     const html = renderPrintMonthlyReportHtml(m, state.settings.reportingYear, state.settings, evalData.itemsNeedingAttention);
-    this.openPrintWindow(html);
+    this.openPrintWindow(html, preWin);
   }
 
-  private printInspection(inspectionId: string): void {
+  private async printInspection(inspectionId: string): Promise<void> {
     const state = opsStore.getState();
     const ins = state.inspections.find(item => item.inspectionId === inspectionId);
     if (!ins) { this.showToast('Not Found', 'Inspection report could not be found.', 'error'); return; }
+    const preWin = window.open('', '_blank');
+    const { renderPrintInspectionHtml } = await import('./reports.ts');
     const p = state.properties.find(item => item.propertyId === ins.propertyId);
     const c = p ? state.customers.find(item => item.customerId === p.customerId) : undefined;
 
     const html = renderPrintInspectionHtml(ins, p, c, state.settings);
-    this.openPrintWindow(html);
+    this.openPrintWindow(html, preWin);
   }
 
-  private printReceipt(paymentId: string): void {
+  private async printReceipt(paymentId: string): Promise<void> {
     const state = opsStore.getState();
     const pay = state.payments.find(item => item.paymentId === paymentId);
     if (!pay) { this.showToast('Not Found', 'Payment receipt could not be found.', 'error'); return; }
+    const preWin = window.open('', '_blank');
+    const { renderPrintReceiptHtml } = await import('./reports.ts');
     const inv = state.invoices.find(item => item.invoiceNo === pay.invoiceNo);
     const c: Customer = state.customers.find(item => item.customerId === (pay.customerId || inv?.customerId)) || {
       customerId: pay.customerId || 'C0001',
@@ -4412,10 +4542,11 @@ An official PDF condition report is available upon request. Thank you for choosi
     };
 
     const html = renderPrintReceiptHtml(pay, inv, c, state.settings);
-    this.openPrintWindow(html);
+    this.openPrintWindow(html, preWin);
   }
 
-  private buildDocumentHtmlByKey(key: string): string | null {
+  private async buildDocumentHtmlByKey(key: string): Promise<string | null> {
+    const reports = await import('./reports.ts');
     const [type, id] = key.split(':');
     const state = opsStore.getState();
     if (type === 'quote') {
@@ -4429,7 +4560,7 @@ An official PDF condition report is available upon request. Thank you for choosi
         area: 'East Legon'
       } as Customer);
       const p = state.properties.find(item => item.propertyId === q.propertyId);
-      return renderPrintQuoteHtml(q, state.quoteLines, c, p, state.settings);
+      return reports.renderPrintQuoteHtml(q, state.quoteLines, c, p, state.settings);
     }
     if (type === 'invoice') {
       const inv = state.invoices.find(item => item.invoiceNo === id);
@@ -4448,7 +4579,7 @@ An official PDF condition report is available upon request. Thank you for choosi
         consentRecorded: 'Yes',
         closed: 'No'
       };
-      return renderPrintInvoiceHtml(inv, c, state.payments, state.settings);
+      return reports.renderPrintInvoiceHtml(inv, c, state.payments, state.settings);
     }
     if (type === 'receipt') {
       const pay = state.payments.find(item => item.paymentId === id);
@@ -4468,40 +4599,49 @@ An official PDF condition report is available upon request. Thank you for choosi
         consentRecorded: 'Yes',
         closed: 'No'
       };
-      return renderPrintReceiptHtml(pay, inv, c, state.settings);
+      return reports.renderPrintReceiptHtml(pay, inv, c, state.settings);
     }
     if (type === 'inspection') {
       const ins = state.inspections.find(item => item.inspectionId === id);
       if (!ins) return null;
       const p = state.properties.find(item => item.propertyId === ins.propertyId);
       const c = p ? state.customers.find(item => item.customerId === p.customerId) : undefined;
-      return renderPrintInspectionHtml(ins, p, c, state.settings);
+      return reports.renderPrintInspectionHtml(ins, p, c, state.settings);
     }
     return null;
   }
 
-  private printDocumentByKey(key: string): void {
-    const html = this.buildDocumentHtmlByKey(key);
-    if (html) this.openPrintWindow(html);
+  private async printDocumentByKey(key: string): Promise<void> {
+    const preWin = window.open('', '_blank');
+    const html = await this.buildDocumentHtmlByKey(key);
+    if (html) {
+      this.openPrintWindow(html, preWin);
+    } else if (preWin) {
+      preWin.close();
+    }
   }
 
-  private printSelectedDocuments(): void {
+  private async printSelectedDocuments(): Promise<void> {
     if (this.selectedPrintDocKeys.size === 0) {
       this.showToast('No Rows Selected', 'Select at least one document row before generating a batch PDF.', 'warning');
       return;
     }
+    const preWin = window.open('', '_blank');
     const pages: string[] = [];
-    this.selectedPrintDocKeys.forEach(key => {
-      const html = this.buildDocumentHtmlByKey(key);
+    for (const key of this.selectedPrintDocKeys) {
+      const html = await this.buildDocumentHtmlByKey(key);
       if (html) pages.push(html);
-    });
-    if (pages.length === 0) return;
+    }
+    if (pages.length === 0) {
+      preWin?.close();
+      return;
+    }
     const combinedHtml = pages.join('<div style="page-break-after: always; height: 24px;"></div>');
-    this.openPrintWindow(combinedHtml);
+    this.openPrintWindow(combinedHtml, preWin);
   }
 
-  private openPrintWindow(html: string): void {
-    const printWin = window.open('', '_blank');
+  private openPrintWindow(html: string, preOpenedWin?: Window | null): void {
+    const printWin = preOpenedWin ?? window.open('', '_blank');
     if (!printWin) {
       // Fallback in-page
       const printArea = document.getElementById('printArea');
@@ -5386,9 +5526,17 @@ An official PDF condition report is available upon request. Thank you for choosi
         const uploadedPaths: string[] = [];
 
         if (fileInput?.files && fileInput.files.length > 0 && !opsStore.isDemoMode()) {
+          const { compressImageForMobile, formatBytesCompact } = await import('./image-compress.ts');
           const filesArr = Array.from(fileInput.files).slice(0, 6);
-          for (const f of filesArr) {
-            const up = await opsStore.uploadDocumentFile(f, {
+          let rawTotal = 0;
+          let optTotal = 0;
+          for (let idx = 0; idx < filesArr.length; idx++) {
+            const rawFile = filesArr[idx];
+            if (btn) btn.textContent = `Optimizing & Uploading Photo ${idx + 1}/${filesArr.length}...`;
+            const opt = await compressImageForMobile(rawFile);
+            rawTotal += opt.originalBytes;
+            optTotal += opt.compressedBytes;
+            const up = await opsStore.uploadDocumentFile(opt.file, {
               docType: 'inspection_photo',
               entityId: nextId,
               partyName: propId
@@ -5397,6 +5545,13 @@ An official PDF condition report is available upon request. Thank you for choosi
               uploadedUrls.push(up.signedUrl);
               uploadedPaths.push(up.storagePath);
             }
+          }
+          if (uploadedUrls.length > 0 && rawTotal > optTotal) {
+            this.showToast(
+              'Mobile Data Optimized',
+              `Uploaded ${uploadedUrls.length} photo(s): ${formatBytesCompact(rawTotal)} → ${formatBytesCompact(optTotal)}.`,
+              'info'
+            );
           }
         }
 
@@ -5909,9 +6064,11 @@ An official PDF condition report is available upon request. Thank you for choosi
           let lastSummary = '';
           let cloudFileUrl: string | undefined;
 
-          // If a real document file was attached & Supabase Storage is active, archive it to civitas-documents bucket
+          // If a real document file was attached & Supabase Storage is active, compress images for mobile data & archive
           if (selectedFileObj && !opsStore.isDemoMode()) {
-            const upRes = await opsStore.uploadDocumentFile(selectedFileObj, {
+            const { compressImageForMobile } = await import('./image-compress.ts');
+            const opt = await compressImageForMobile(selectedFileObj);
+            const upRes = await opsStore.uploadDocumentFile(opt.file, {
               docType: docTypeEl.value,
               partyName: partyEl.value.trim() || undefined
             });
@@ -7405,6 +7562,7 @@ An official PDF condition report is available upon request. Thank you for choosi
       });
 
       document.getElementById('btnCopySupabaseSql')?.addEventListener('click', async () => {
+        const { SUPABASE_SETUP_SQL } = await import('./supabase-sql.ts');
         try {
           await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
           this.showToast(

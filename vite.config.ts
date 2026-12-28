@@ -110,7 +110,35 @@ export default defineConfig({
   publicDir: 'public',
   plugins: [civitasPersistenceServerPlugin()],
   build: {
-    outDir: 'dist'
+    outDir: 'dist',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@supabase') || id.includes('node_modules\\@supabase')) {
+            return 'vendor-supabase';
+          }
+          if (
+            id.includes('/src/calculations.ts') ||
+            id.includes('\\src\\calculations.ts') ||
+            id.includes('/src/management-accounts.ts') ||
+            id.includes('\\src\\management-accounts.ts') ||
+            id.includes('/src/checks.ts') ||
+            id.includes('\\src\\checks.ts') ||
+            id.includes('/src/store.ts') ||
+            id.includes('\\src\\store.ts') ||
+            id.includes('/src/seed.ts') ||
+            id.includes('\\src\\seed.ts') ||
+            id.includes('/src/security.ts') ||
+            id.includes('\\src\\security.ts') ||
+            id.includes('/src/supabase.ts') ||
+            id.includes('\\src\\supabase.ts')
+          ) {
+            return 'engine-accounting';
+          }
+          return undefined;
+        }
+      }
+    }
   },
   server: {
     port: 5174,

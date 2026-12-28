@@ -1,0 +1,49 @@
+{
+  "id": "/",
+  "name": "Civitas Management Operating System",
+  "short_name": "Civitas MOS",
+  "description": "Civitas Estate & Maintenance — Executive Operations, Property Watch & Financial Control System.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FAF8F4",
+  "theme_color": "#043D33",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Property Watch Inspection",
+      "short_name": "Inspection",
+      "description": "Open Field Operations to log a Property Watch inspection & site photos",
+      "url": "/?shortcut=inspection",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Invoices & Receipts",
+      "short_name": "Invoices",
+      "description": "Open Tax Invoices and Cash Receipts",
+      "url": "/?shortcut=invoices",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}
