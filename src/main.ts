@@ -6,6 +6,7 @@
 
 import { opsStore, type OpsDatabaseState, type UploadedDocumentPayload } from './store.ts';
 import { SUPABASE_SETUP_SQL } from './supabase-sql.ts';
+import { icon } from './icons.ts';
 import { createDemoState } from './demo-data.ts';
 import { roundMoney, formatYMD } from './calculations.ts';
 import {
@@ -67,6 +68,9 @@ class OpsApp {
   private printDocFilter: 'all' | 'quote' | 'invoice' | 'receipt' | 'inspection' = 'all';
   private tableSearchQuery: string = '';
   private mobileMenuOpen: boolean = false;
+  private dashboardTimeframe: '30d' | 'quarter' | 'ytd' = 'ytd';
+  private jobsViewMode: 'table' | 'board' = 'table';
+  private darkMode: boolean = false;
 
   private isLocalDevHost(): boolean {
     if (typeof window === 'undefined') return false;
@@ -78,6 +82,12 @@ class OpsApp {
     const el = document.getElementById(mountId);
     if (!el) throw new Error(`Mount element #${mountId} not found`);
     this.mountEl = el;
+
+    // Restore persisted Civitas theme preference (Light Ivory default / Heritage Forest Dark)
+    if (typeof window !== 'undefined' && window.localStorage) {
+      this.darkMode = window.localStorage.getItem('civitas_mos_theme') === 'dark';
+      document.documentElement.dataset.theme = this.darkMode ? 'dark' : 'light';
+    }
 
     // Listen to changes in the store
     opsStore.subscribe(() => {
@@ -198,18 +208,18 @@ class OpsApp {
             ` : ''}
             ${canSeeTab('dashboard') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'dashboard' ? 'active' : ''}" data-tab="dashboard">
-                <span>Executive Overview</span>
+                <span class="sidebar-nav-left">${icon('overview', 15)}<span>Executive Overview</span></span>
               </button>
             ` : ''}
             ${canSeeTab('users') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'users' ? 'active' : ''}" data-tab="users">
-                <span>Team &amp; Approvals</span>
+                <span class="sidebar-nav-left">${icon('team', 15)}<span>Team &amp; Approvals</span></span>
                 ${totalPendingApprovals > 0 ? `<span class="ops-badge badge-attention" style="font-size: 10px; padding: 2px 6px;">${totalPendingApprovals}</span>` : ''}
               </button>
             ` : ''}
             ${canSeeTab('governance') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'governance' ? 'active' : ''}" data-tab="governance">
-                <span>Risk &amp; Compliance</span>
+                <span class="sidebar-nav-left">${icon('shield', 15)}<span>Risk &amp; Compliance</span></span>
               </button>
             ` : ''}
 
@@ -218,19 +228,19 @@ class OpsApp {
             ` : ''}
             ${canSeeTab('sales') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'sales' ? 'active' : ''}" data-tab="sales">
-                <span>Clients &amp; Quotes</span>
+                <span class="sidebar-nav-left">${icon('clients', 15)}<span>Clients &amp; Quotes</span></span>
                 <span style="font-size: 11px; opacity: 0.65;">${state.customers.length}</span>
               </button>
             ` : ''}
             ${canSeeTab('operations') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'operations' ? 'active' : ''}" data-tab="operations">
-                <span>Jobs &amp; Inspections</span>
+                <span class="sidebar-nav-left">${icon('jobs', 15)}<span>Jobs &amp; Inspections</span></span>
                 <span style="font-size: 11px; opacity: 0.65;">${state.jobs.length}</span>
               </button>
             ` : ''}
             ${canSeeTab('contractors') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'contractors' ? 'active' : ''}" data-tab="contractors">
-                <span>Field Workforce</span>
+                <span class="sidebar-nav-left">${icon('workforce', 15)}<span>Field Workforce</span></span>
                 <span style="font-size: 11px; opacity: 0.65;">${state.contractors.length}</span>
               </button>
             ` : ''}
@@ -240,37 +250,37 @@ class OpsApp {
             ` : ''}
             ${canSeeTab('financial') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'financial' ? 'active' : ''}" data-tab="financial">
-                <span>Financial Reports</span>
+                <span class="sidebar-nav-left">${icon('finance', 15)}<span>Financial Reports</span></span>
               </button>
             ` : ''}
             ${canSeeTab('receivables') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'receivables' ? 'active' : ''}" data-tab="receivables">
-                <span>Invoices &amp; Receipts</span>
+                <span class="sidebar-nav-left">${icon('invoices', 15)}<span>Invoices &amp; Receipts</span></span>
                 <span style="font-size: 11px; opacity: 0.65;">${state.invoices.length}</span>
               </button>
             ` : ''}
             ${canSeeTab('expenses') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'expenses' ? 'active' : ''}" data-tab="expenses">
-                <span>Expenses</span>
+                <span class="sidebar-nav-left">${icon('expenses', 15)}<span>Expenses</span></span>
                 <span style="font-size: 11px; opacity: 0.65;">${state.expenses.length}</span>
               </button>
             ` : ''}
             ${canSeeTab('assets') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'assets' ? 'active' : ''}" data-tab="assets">
-                <span>Equipment &amp; Assets</span>
+                <span class="sidebar-nav-left">${icon('equipment', 15)}<span>Equipment &amp; Assets</span></span>
                 <span style="font-size: 11px; opacity: 0.65;">${state.assets.length}</span>
               </button>
             ` : ''}
             ${canSeeTab('grant') ? `
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'grant' ? 'active' : ''}" data-tab="grant">
-                <span>Capital, Grants &amp; Loans</span>
+                <span class="sidebar-nav-left">${icon('capital', 15)}<span>Capital, Grants &amp; Loans</span></span>
               </button>
             ` : ''}
 
             ${canSeeTab('print') ? `
               <div class="sidebar-group-label">Documents</div>
               <button class="sidebar-nav-item ops-nav-btn ${this.currentTab === 'print' ? 'active' : ''}" data-tab="print">
-                <span>Print &amp; PDF Suite</span>
+                <span class="sidebar-nav-left">${icon('documents', 15)}<span>Print &amp; PDF Suite</span></span>
               </button>
             ` : ''}
           </div>
@@ -292,15 +302,15 @@ class OpsApp {
             <div style="display: flex; gap: 8px;">
               ${opsStore.canCurrentUser('UPDATE_SETTINGS') ? `
                 <button id="btnOpenCompanySettings" class="sidebar-footer-btn" title="Company Profile, Bank Details, TIN &amp; Fiscal Controls">
-                  ⚙️ Settings
+                  ${icon('settings', 13)} Settings
                 </button>
               ` : `
                 <button id="btnGoLanding" class="sidebar-footer-btn">
-                  🏠 Home
+                  ${icon('home', 13)} Home
                 </button>
               `}
               <button id="btnLogout" class="sidebar-footer-btn-danger">
-                Sign Out
+                ${icon('logout', 13)} Sign Out
               </button>
             </div>
           </div>
@@ -311,8 +321,8 @@ class OpsApp {
           <!-- Clean Executive Topbar -->
           <header class="dashboard-topbar">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <button type="button" id="btnMobileMenuToggle" class="mobile-menu-btn" aria-label="Open menu">&#9776;</button>
-              <span style="font-size: 16px; font-weight: 800; color: #043D33;">
+              <button type="button" id="btnMobileMenuToggle" class="mobile-menu-btn" aria-label="Open menu">${icon('menu', 18)}</button>
+              <span style="font-size: 16px; font-weight: 800; color: ${this.darkMode ? '#f4f7f5' : '#043D33'};">
                 ${this.getTabTitle(this.currentTab)}
               </span>
               <span class="ops-badge ${currentUser.role === 'Founder / CEO' ? 'badge-ok' : currentUser.role === 'Board / Internal Auditor' ? 'badge-reconciled' : 'badge-pending'}">
@@ -321,12 +331,12 @@ class OpsApp {
             </div>
 
             <div class="ops-search-shell">
-              <span class="ops-search-icon">🔍</span>
+              <span class="ops-search-icon" style="display: inline-flex; color: #64748b;">${icon('search', 14)}</span>
               <input
                 type="search"
                 id="inputGlobalTableSearch"
                 class="ops-search-input"
-                placeholder="Filter records in this view..."
+                placeholder="Search clients, invoices, jobs..."
                 value="${this.escapeHtml(this.tableSearchQuery)}"
               />
               <span id="badgeSearchMatchCount" class="ops-search-kbd">Ctrl+K</span>
@@ -397,15 +407,19 @@ class OpsApp {
                 `;
               })() : ''}
 
+              <button type="button" id="btnToggleTheme" class="theme-icon-btn" title="${this.darkMode ? 'Switch to Light Ivory Theme' : 'Switch to Heritage Forest Dark Theme'}" aria-label="Toggle color theme">
+                ${this.darkMode ? icon('sun', 15) : icon('moon', 15)}
+              </button>
+
               ${opsStore.canCurrentUser('MANAGE_INVOICES_PAYMENTS') || opsStore.canCurrentUser('MANAGE_CUSTOMERS_QUOTES') || opsStore.canCurrentUser('RECORD_EXPENSE') ? `
-                <button id="btnSmartUploadDoc" class="btn-brand-outline" style="font-size: 12px; padding: 7px 14px; border-radius: 999px; border-color: #075545; color: #075545; font-weight: 700;">
-                  📤 Upload Quote / Invoice / Receipt
+                <button id="btnSmartUploadDoc" class="btn-brand-outline" style="font-size: 12px; padding: 7px 14px; border-radius: 999px; border-color: #075545; color: ${this.darkMode ? '#a7f3d0' : '#075545'}; font-weight: 700;">
+                  ${icon('upload', 14)} Upload Document
                 </button>
               ` : ''}
 
               ${opsStore.canCurrentUser('MANAGE_USERS') ? `
                 <button id="btnTopbarAddUser" class="btn-brand-primary" style="font-size: 12px; padding: 7px 14px; border-radius: 999px;">
-                  + Add Staff User
+                  ${icon('plus', 14)} Add Staff
                 </button>
               ` : ''}
             </div>
@@ -1206,96 +1220,291 @@ class OpsApp {
     const carePct = Math.round((careRev / divTotal) * 100);
     const watchPct = Math.max(0, 100 - fixPct - carePct);
 
+    // Humanized Executive Greeting
+    const currentUser = opsStore.getCurrentUser();
+    const firstName = (currentUser?.fullName || 'Executive').split(' ')[0];
+    const hourNow = new Date().getHours();
+    const greetingWord = hourNow < 12 ? 'Good morning' : hourNow < 17 ? 'Good afternoon' : 'Good evening';
+    const niceDate = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+    const allReconciled = evaluation.controlTotals.every(t => t.status === 'RECONCILED');
+
+    // Timeframe Slice for Revenue & Cash Curve (30d = last 3 mo, quarter = last 6 mo, ytd = all 12 mo)
+    const chartMonths =
+      this.dashboardTimeframe === '30d'
+        ? mgmt.months.slice(-3)
+        : this.dashboardTimeframe === 'quarter'
+        ? mgmt.months.slice(-6)
+        : mgmt.months;
+
+    const periodRev = roundMoney(chartMonths.reduce((s, m) => s + m.totalRevenue, 0));
+    const periodCash = roundMoney(chartMonths.reduce((s, m) => s + m.cashReceivedCustomers, 0));
+    const maxSeries = Math.max(100, ...chartMonths.map(m => Math.max(m.totalRevenue, m.cashReceivedCustomers)));
+
+    const svgW = 520;
+    const svgH = 158;
+    const padL = 12;
+    const padR = 12;
+    const padT = 16;
+    const padB = 26;
+    const plotW = svgW - padL - padR;
+    const plotH = svgH - padT - padB;
+    const stepX = chartMonths.length > 1 ? plotW / (chartMonths.length - 1) : plotW;
+
+    const ptX = (idx: number) => roundMoney(padL + idx * stepX);
+    const ptY = (val: number) => roundMoney(padT + plotH - (val / maxSeries) * plotH);
+
+    const revPoints = chartMonths.map((m, i) => `${ptX(i)},${ptY(m.totalRevenue)}`).join(' ');
+    const cashPoints = chartMonths.map((m, i) => `${ptX(i)},${ptY(m.cashReceivedCustomers)}`).join(' ');
+    const revAreaPath = chartMonths.length > 0
+      ? `M ${ptX(0)},${padT + plotH} L ${chartMonths.map((m, i) => `${ptX(i)},${ptY(m.totalRevenue)}`).join(' L ')} L ${ptX(chartMonths.length - 1)},${padT + plotH} Z`
+      : '';
+
+    const monthLabelsSvg = chartMonths
+      .map((m, i) => `<text x="${ptX(i)}" y="${svgH - 6}" text-anchor="middle" fill="rgba(255,255,255,0.62)" font-size="10" font-weight="600">${m.monthLabel}</text>`)
+      .join('');
+
+    const revDotsSvg = chartMonths
+      .map((m, i) => `<circle cx="${ptX(i)}" cy="${ptY(m.totalRevenue)}" r="3.2" fill="#ffffff" stroke="#075545" stroke-width="1.5"><title>${m.monthLabel}: ${currency}${m.totalRevenue.toFixed(2)} billed</title></circle>`)
+      .join('');
+
+    // Operational Pipeline Funnel values
+    const pipelineStages = [
+      { label: 'Open Enquiries', count: state.enquiries.filter(e => e.outcomeGroup === 'Open').length, value: openQuoteVal, color: '#075545' },
+      { label: 'Quotations Sent', count: state.quotes.filter(q => q.status === 'Sent').length, value: openQuoteVal, color: '#0d9488' },
+      { label: 'Active Service Jobs', count: jobsInProgress, value: roundMoney(state.jobs.filter(j => ['Scheduled', 'Assigned', 'In progress', 'Quality inspection'].includes(j.status)).reduce((s, j) => s + (j.quotedAmount || 0), 0)), color: '#E4693F' },
+      { label: 'Invoiced Revenue', count: state.invoices.filter(i => i.cancelled !== 'Yes').length, value: totalRev, color: '#043D33' }
+    ];
+    const maxFunnelVal = Math.max(1, ...pipelineStages.map(p => p.value), ...pipelineStages.map(p => p.count * 250));
+
+    // "Needs Your Attention" Humanized Action Queue
+    const queueItems: Array<{ initials: string; chipClass: string; title: string; subtitle: string; btnLabel: string; btnClass: string; dataAttr: string }> = [];
+    const isCEO = currentUser?.role === 'Founder / CEO';
+
+    if (isCEO) {
+      state.expenses
+        .filter(e => e.approvalStatus === 'Pending')
+        .slice(0, 3)
+        .forEach(e => {
+          queueItems.push({
+            initials: e.supplier.slice(0, 2).toUpperCase(),
+            chipClass: 'avatar-chip-warm',
+            title: `${this.escapeHtml(e.supplier)} · ${currency}${e.amount.toFixed(2)}`,
+            subtitle: `Expense ${e.expenseId} awaiting executive sign-off`,
+            btnLabel: 'Approve',
+            btnClass: 'queue-pill-btn queue-pill-btn-accent btn-queue-approve-exp',
+            dataAttr: `data-id="${e.expenseId}"`
+          });
+        });
+    }
+
+    state.invoices
+      .filter(i => i.cancelled !== 'Yes' && (i.balance || 0) > 0)
+      .slice(0, 3)
+      .forEach(inv => {
+        const name = inv.customerName || inv.customerId;
+        queueItems.push({
+          initials: name.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase(),
+          chipClass: 'avatar-chip',
+          title: `${this.escapeHtml(name)} · ${currency}${(inv.balance || 0).toFixed(2)}`,
+          subtitle: `Invoice ${inv.invoiceNo} (${inv.ageingBucket || 'Due'})`,
+          btnLabel: 'Remind',
+          btnClass: 'queue-pill-btn btn-whatsapp-inv',
+          dataAttr: `data-id="${inv.invoiceNo}"`
+        });
+      });
+
+    state.jobs
+      .filter(j => ['Scheduled', 'Assigned', 'In progress', 'Quality inspection'].includes(j.status))
+      .slice(0, 2)
+      .forEach(j => {
+        const name = j.customerName || j.customerId;
+        queueItems.push({
+          initials: name.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase(),
+          chipClass: 'avatar-chip-slate',
+          title: `${this.escapeHtml(name)} · ${this.escapeHtml(j.description || 'Service job')}`,
+          subtitle: `${j.jobId} scheduled ${j.scheduledDate || 'soon'} (${j.status})`,
+          btnLabel: 'Invoice',
+          btnClass: 'queue-pill-btn btn-complete-job-invoice',
+          dataAttr: `data-id="${j.jobId}"`
+        });
+      });
+
+    // SVG Donut Chart Math (Circumference = 2 * PI * 42 = 263.89)
+    const donutCirc = 263.89;
+    const hasRev = fixRev + careRev + watchRev > 0;
+    const fixDash = hasRev ? (fixRev / divTotal) * donutCirc : donutCirc;
+    const careDash = hasRev ? (careRev / divTotal) * donutCirc : 0;
+    const watchDash = hasRev ? (watchRev / divTotal) * donutCirc : 0;
+
     return `
-      <!-- Quick Interactive Action Bar -->
-      <div class="ops-card" style="padding: 14px 18px; margin-bottom: 20px; background: linear-gradient(135deg, #043D33 0%, #075545 100%); color: #ffffff; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+      <!-- Humanized Executive Greeting & Timeframe Bar -->
+      <div class="exec-greeting-bar">
         <div>
-          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: #fed7aa; font-weight: 800;">Interactive Executive Workspace</div>
-          <div style="font-size: 14px; font-weight: 600; color: rgba(255,255,255,0.92);">Click any KPI card below to drill directly into its ledger, or launch a workflow action:</div>
+          <h2 class="exec-greeting-title">${greetingWord}, ${this.escapeHtml(firstName)}</h2>
+          <p class="exec-greeting-meta">
+            ${niceDate} &middot; Greater Accra &amp; Tema &middot;
+            <span style="color: ${allReconciled ? '#15803d' : '#b45309'}; font-weight: 700;">
+              ${allReconciled ? 'All 6 control ledgers reconciled' : 'Control review recommended'}
+            </span>
+          </p>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" id="btnDashQuickUpload" class="btn-brand-terracotta" style="border-radius: 999px; padding: 8px 16px;">
-            📤 Smart Upload Document
-          </button>
-          <button type="button" class="btn-brand-outline" data-goto-tab="print" style="border-radius: 999px; background: rgba(255,255,255,0.12); color: #ffffff; border-color: rgba(255,255,255,0.28);">
-            🖨️ Print &amp; PDF Suite
-          </button>
-          <button type="button" class="btn-brand-outline" data-goto-tab="financial" style="border-radius: 999px; background: rgba(255,255,255,0.12); color: #ffffff; border-color: rgba(255,255,255,0.28);">
-            📊 12-Month P&amp;L
+
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div class="timeframe-pill-group" role="tablist" aria-label="Dashboard timeframe">
+            <button type="button" class="timeframe-pill btn-timeframe-pill ${this.dashboardTimeframe === '30d' ? 'active' : ''}" data-range="30d">90 Days</button>
+            <button type="button" class="timeframe-pill btn-timeframe-pill ${this.dashboardTimeframe === 'quarter' ? 'active' : ''}" data-range="quarter">6 Months</button>
+            <button type="button" class="timeframe-pill btn-timeframe-pill ${this.dashboardTimeframe === 'ytd' ? 'active' : ''}" data-range="ytd">12 Months</button>
+          </div>
+          <button type="button" id="btnDashQuickUpload" class="btn-brand-primary" style="border-radius: 999px; padding: 8px 16px;">
+            ${icon('upload', 14)} Upload Document
           </button>
         </div>
       </div>
 
-      <!-- 3 Core Management Pulse Questions Banner (Phase 7) -->
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 20px;">
-        <div class="ops-card ops-kpi-interactive" data-goto-tab="sales" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #075545; padding: 14px 16px;">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <div style="font-size: 11px; font-weight: 800; color: #075545; text-transform: uppercase;">Q1: Are We Getting Customers?</div>
-            <span class="kpi-drill-hint">Open Sales &rarr;</span>
+      <!-- BENTO ROW 1: Revenue & Cash Curve + Operational Pipeline Funnel -->
+      <div class="bento-grid-main">
+        <div class="bento-card bento-card-evergreen">
+          <div class="bento-card-header">
+            <div>
+              <p class="bento-label">Revenue &amp; Cash Performance</p>
+              <h3 class="bento-kpi-value">${currency}${periodRev.toLocaleString('en-US', { minimumFractionDigits: 2 })}</h3>
+              <p style="font-size: 12px; color: rgba(255,255,255,0.75); margin: 4px 0 0 0;">
+                Cash collected: <strong style="color: #fed7aa;">${currency}${periodCash.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong> &middot; ${collectionPct}% collection rate
+              </p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 12px; font-size: 11px; color: rgba(255,255,255,0.8);">
+              <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 10px; height: 3px; background: #ffffff; border-radius: 2px; display: inline-block;"></span>Billed</span>
+              <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 10px; height: 3px; background: #E4693F; border-radius: 2px; display: inline-block;"></span>Cash</span>
+            </div>
           </div>
-          <div style="font-size: 18px; font-weight: 800; color: #1e293b; margin: 4px 0;">
-            ${enqCount} Enquiries &bull; ${quoteConversionRate}% Quote Conversion
-          </div>
-          <div style="font-size: 11px; color: #475569;">
-            Active Quotes: <strong>${currency}${openQuoteVal.toFixed(2)}</strong> &bull; Recurring / Portfolio Clients: <strong>${recurringClients}</strong>
-          </div>
+
+          <svg viewBox="0 0 ${svgW} ${svgH}" style="width: 100%; height: 158px; display: block; overflow: visible;">
+            <defs>
+              <linearGradient id="civRevGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0"/>
+              </linearGradient>
+            </defs>
+            <line x1="${padL}" y1="${padT}" x2="${svgW - padR}" y2="${padT}" stroke="rgba(255,255,255,0.1)" stroke-dasharray="3 4"/>
+            <line x1="${padL}" y1="${padT + plotH / 2}" x2="${svgW - padR}" y2="${padT + plotH / 2}" stroke="rgba(255,255,255,0.1)" stroke-dasharray="3 4"/>
+            <line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="rgba(255,255,255,0.2)"/>
+            ${revAreaPath ? `<path d="${revAreaPath}" fill="url(#civRevGrad)"/>` : ''}
+            ${cashPoints ? `<polyline fill="none" stroke="#E4693F" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="round" stroke-linejoin="round" points="${cashPoints}"/>` : ''}
+            ${revPoints ? `<polyline fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${revPoints}"/>` : ''}
+            ${revDotsSvg}
+            ${monthLabelsSvg}
+          </svg>
         </div>
-        <div class="ops-card ops-kpi-interactive" data-goto-tab="operations" style="background: #fff7ed; border: 1px solid #fed7aa; border-left: 5px solid #FF5800; padding: 14px 16px;">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <div style="font-size: 11px; font-weight: 800; color: #9a3412; text-transform: uppercase;">Q2: Are We Completing Profitable Jobs?</div>
-            <span class="kpi-drill-hint">Open Jobs &rarr;</span>
+
+        <div class="bento-card">
+          <div class="bento-card-header">
+            <div>
+              <p class="bento-label">Operations Pipeline</p>
+              <h3 class="bento-kpi-value">${currency}${roundMoney(openQuoteVal + totalRev).toLocaleString('en-US', { minimumFractionDigits: 0 })}</h3>
+              <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">
+                ${quoteConversionRate}% quote conversion &middot; ${jobsCompleted}/${jobsBooked} jobs completed
+              </p>
+            </div>
+            <button type="button" class="queue-pill-btn" data-goto-tab="operations">Open Board ${icon('arrowRight', 12)}</button>
           </div>
-          <div style="font-size: 18px; font-weight: 800; color: #1e293b; margin: 4px 0;">
-            ${jobsCompleted}/${jobsBooked} Completed &bull; ${grossMarginPct}% Gross Margin
-          </div>
-          <div style="font-size: 11px; color: #475569;">
-            In Progress: <strong>${jobsInProgress}</strong> &bull; Gross Profit: <strong>${currency}${grossContr.toFixed(2)}</strong> (Target &ge; 35%)
-          </div>
-        </div>
-        <div class="ops-card ops-kpi-interactive" data-goto-tab="receivables" style="background: #eff6ff; border: 1px solid #bfdbfe; border-left: 5px solid #1d4ed8; padding: 14px 16px;">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase;">Q3: Are We Collecting Enough Cash to Operate?</div>
-            <span class="kpi-drill-hint">Open Cash &rarr;</span>
-          </div>
-          <div style="font-size: 18px; font-weight: 800; color: #1e293b; margin: 4px 0;">
-            ${currency}${cashRec.toFixed(2)} Collected &bull; ${currency}${cashBal.toFixed(2)} Cash
-          </div>
-          <div style="font-size: 11px; color: #475569;">
-            Receivables Due: <strong>${currency}${receivables.toFixed(2)}</strong> &bull; Contractor Pay Due: <strong>${currency}${unpaidContractorPay.toFixed(2)}</strong>
+
+          <div style="margin-top: 8px;">
+            ${pipelineStages.map(st => {
+              const pct = Math.min(100, Math.max(st.count > 0 ? 12 : 3, Math.round((Math.max(st.value, st.count * 250) / maxFunnelVal) * 100)));
+              return `
+                <div class="funnel-row">
+                  <div class="funnel-meta">
+                    <span style="font-weight: 700;">${st.label} <span style="font-weight: 500; color: var(--text-muted);">(${st.count})</span></span>
+                    <span style="font-weight: 800; color: ${st.color}; font-variant-numeric: tabular-nums;">${currency}${st.value.toLocaleString('en-US', { minimumFractionDigits: 0 })}</span>
+                  </div>
+                  <div class="funnel-track">
+                    <div class="funnel-fill" style="width: ${pct}%; background: ${st.color};"></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
       </div>
 
-      <!-- Interactive Visual Telemetry Strip -->
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 24px;">
-        <div class="ops-card" style="padding: 16px 18px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <span style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #075545;">Cash Collection Efficiency</span>
-            <span class="ops-badge ${collectionPct >= 80 ? 'badge-ok' : 'badge-pending'}">${collectionPct}% Collected</span>
+      <!-- BENTO ROW 2: Human Action Queue + Revenue Mix Donut -->
+      <div class="bento-grid-secondary">
+        <div class="bento-card">
+          <div class="bento-card-header">
+            <div>
+              <p class="bento-label">Needs Your Attention</p>
+              <p style="font-size: 12.5px; color: var(--text-muted); margin: 0;">Direct actions across approvals, receivables, and field jobs</p>
+            </div>
+            <span class="ops-badge ${queueItems.length > 0 ? 'badge-pending' : 'badge-ok'}">
+              ${queueItems.length > 0 ? `${queueItems.length} Open` : 'All Clear'}
+            </span>
           </div>
-          <div style="height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 6px;">
-            <div style="width: ${collectionPct}%; height: 100%; background: linear-gradient(90deg, #075545, #10b981); border-radius: 999px; transition: width 0.5s ease;"></div>
-          </div>
-          <div style="display: flex; justify-content: space-between; font-size: 11px; color: #64748b;">
-            <span>Collected: <strong>${currency}${cashRec.toFixed(2)}</strong></span>
-            <span>Billed: <strong>${currency}${totalRev.toFixed(2)}</strong></span>
-          </div>
+
+          ${queueItems.length > 0 ? `
+            <div class="action-queue-list">
+              ${queueItems.slice(0, 5).map(item => `
+                <div class="action-queue-item">
+                  <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                    <span class="avatar-chip ${item.chipClass}">${item.initials}</span>
+                    <div style="min-width: 0;">
+                      <div style="font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.title}</div>
+                      <div style="font-size: 11px; color: var(--text-muted);">${item.subtitle}</div>
+                    </div>
+                  </div>
+                  <button type="button" class="${item.btnClass}" ${item.dataAttr}>${item.btnLabel}</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div style="padding: 26px 16px; text-align: center; border-radius: 12px; background: rgba(7, 85, 69, 0.04); border: 1px dashed rgba(7, 85, 69, 0.2);">
+              <div style="color: #15803d; margin-bottom: 6px;">${icon('check', 22)}</div>
+              <div style="font-size: 13px; font-weight: 700;">You're all caught up</div>
+              <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">No pending approvals, overdue invoices, or unbilled jobs right now.</div>
+            </div>
+          `}
         </div>
 
-        <div class="ops-card" style="padding: 16px 18px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <span style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #075545;">Revenue Share by Division</span>
-            <span style="font-size: 11px; font-weight: 700; color: #64748b;">Fix ${fixPct}% &bull; Care ${carePct}% &bull; Watch ${watchPct}%</span>
+        <div class="bento-card">
+          <div class="bento-card-header">
+            <div>
+              <p class="bento-label">Revenue Mix by Division</p>
+              <p style="font-size: 12.5px; color: var(--text-muted); margin: 0;">Contribution across Civitas Fix, Care &amp; Property Watch</p>
+            </div>
+            <button type="button" class="queue-pill-btn" data-goto-tab="financial">12-Mo P&amp;L</button>
           </div>
-          <div style="height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; display: flex; margin-bottom: 6px;">
-            <div style="width: ${fixPct}%; height: 100%; background: #075545;" title="Civitas Fix: ${currency}${fixRev.toFixed(2)}"></div>
-            <div style="width: ${carePct}%; height: 100%; background: #E4693F;" title="Civitas Care: ${currency}${careRev.toFixed(2)}"></div>
-            <div style="width: ${watchPct}%; height: 100%; background: #2563eb;" title="Property Watch: ${currency}${watchRev.toFixed(2)}"></div>
-          </div>
-          <div style="display: flex; justify-content: space-between; font-size: 11px; color: #64748b;">
-            <span><strong style="color:#075545;">● Fix:</strong> ${currency}${fixRev.toFixed(0)}</span>
-            <span><strong style="color:#E4693F;">● Care:</strong> ${currency}${careRev.toFixed(0)}</span>
-            <span><strong style="color:#2563eb;">● Watch:</strong> ${currency}${watchRev.toFixed(0)}</span>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;">
+            <div style="position: relative; width: 132px; height: 132px; flex-shrink: 0;">
+              <svg viewBox="0 0 110 110" style="width: 132px; height: 132px; transform: rotate(-90deg);">
+                <circle cx="55" cy="55" r="42" fill="none" stroke="rgba(4,61,51,0.08)" stroke-width="14"/>
+                <circle cx="55" cy="55" r="42" fill="none" stroke="#075545" stroke-width="14" stroke-dasharray="${fixDash.toFixed(2)} ${donutCirc}" stroke-dashoffset="0"/>
+                ${careDash > 0 ? `<circle cx="55" cy="55" r="42" fill="none" stroke="#10b981" stroke-width="14" stroke-dasharray="${careDash.toFixed(2)} ${donutCirc}" stroke-dashoffset="${(-fixDash).toFixed(2)}"/>` : ''}
+                ${watchDash > 0 ? `<circle cx="55" cy="55" r="42" fill="none" stroke="#E4693F" stroke-width="14" stroke-dasharray="${watchDash.toFixed(2)} ${donutCirc}" stroke-dashoffset="${(-(fixDash + careDash)).toFixed(2)}"/>` : ''}
+              </svg>
+              <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;">
+                <span style="font-size: 10px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Gross Margin</span>
+                <span style="font-size: 18px; font-weight: 800; color: ${this.darkMode ? '#f4f7f5' : '#043D33'}; font-variant-numeric: tabular-nums;">${grossMarginPct}%</span>
+              </div>
+            </div>
+
+            <div style="flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;">
+                <span style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600;"><span style="width: 10px; height: 10px; border-radius: 3px; background: #075545;"></span>Civitas Fix</span>
+                <span style="font-weight: 800; font-variant-numeric: tabular-nums;">${currency}${fixRev.toFixed(0)} <span style="color: var(--text-muted); font-weight: 600;">(${fixPct}%)</span></span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;">
+                <span style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600;"><span style="width: 10px; height: 10px; border-radius: 3px; background: #10b981;"></span>Civitas Care</span>
+                <span style="font-weight: 800; font-variant-numeric: tabular-nums;">${currency}${careRev.toFixed(0)} <span style="color: var(--text-muted); font-weight: 600;">(${carePct}%)</span></span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;">
+                <span style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600;"><span style="width: 10px; height: 10px; border-radius: 3px; background: #E4693F;"></span>Property Watch</span>
+                <span style="font-weight: 800; font-variant-numeric: tabular-nums;">${currency}${watchRev.toFixed(0)} <span style="color: var(--text-muted); font-weight: 600;">(${watchPct}%)</span></span>
+              </div>
+              <div style="padding-top: 8px; border-top: 1px solid rgba(4,61,51,0.08); display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted);">
+                <span>Cash Position</span>
+                <strong style="color: #15803d; font-variant-numeric: tabular-nums;">${currency}${cashBal.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2030,14 +2239,66 @@ class OpsApp {
     `;
     }).join('');
 
+    const kanbanColumns = [
+      { key: 'scheduled', title: 'Scheduled & Requested', accent: '#075545', statuses: ['Requested', 'Assessed', 'Approved', 'Scheduled'] },
+      { key: 'progress', title: 'Assigned & In Progress', accent: '#E4693F', statuses: ['Assigned', 'In progress'] },
+      { key: 'quality', title: 'Quality Check', accent: '#0d9488', statuses: ['Quality inspection', 'Accepted by customer'] },
+      { key: 'billed', title: 'Invoiced & Settled', accent: '#15803d', statuses: ['Invoiced', 'Paid', 'Closed'] }
+    ];
+
+    const kanbanHtml = `
+      <div class="kanban-board">
+        ${kanbanColumns.map(col => {
+          const colJobs = state.jobs.filter(j => col.statuses.includes(j.status));
+          const colVal = roundMoney(colJobs.reduce((s, j) => s + (j.quotedAmount || 0), 0));
+          return `
+            <div class="kanban-column">
+              <div class="kanban-col-header">
+                <div style="display: flex; align-items: center; gap: 7px;">
+                  <span style="width: 8px; height: 8px; border-radius: 50%; background: ${col.accent};"></span>
+                  <span style="font-size: 12px; font-weight: 800;">${col.title}</span>
+                  <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">${colJobs.length}</span>
+                </div>
+                <span style="font-size: 11.5px; font-weight: 800; color: ${col.accent}; font-variant-numeric: tabular-nums;">${currency}${colVal.toFixed(0)}</span>
+              </div>
+              ${colJobs.length === 0 ? `<div style="font-size: 11.5px; color: var(--text-muted); text-align: center; padding: 24px 8px;">No jobs in this stage</div>` : colJobs.map(j => `
+                <div class="kanban-card">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <span style="font-size: 11px; font-weight: 800; color: #075545; font-family: monospace;">${j.jobId}</span>
+                    <span class="kanban-card-value" style="font-size: 12px; font-weight: 800;">${currency}${roundMoney(j.quotedAmount || 0).toFixed(2)}</span>
+                  </div>
+                  <div style="font-size: 13px; font-weight: 700; margin-bottom: 2px;">${this.escapeHtml(j.customerName || j.customerId)}</div>
+                  <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.35;">${this.escapeHtml(j.description || 'Scheduled service')}</div>
+                  <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; border-top: 1px solid rgba(4,61,51,0.07);">
+                    <span style="font-size: 10.5px; color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px;">${icon('calendar', 11)} ${j.scheduledDate || 'TBD'}</span>
+                    <div style="display: flex; gap: 4px;">
+                      ${opsStore.canCurrentUser('MANAGE_JOBS_ASSIGNMENTS') ? `<button class="btn-brand-outline btn-edit-job" data-id="${j.jobId}" style="padding: 2px 7px; font-size: 10px;">Edit</button>` : ''}
+                      ${!['Invoiced', 'Paid', 'Closed', 'Cancelled'].includes(j.status) ? `<button class="btn-brand-primary btn-complete-job-invoice" data-id="${j.jobId}" style="padding: 2px 7px; font-size: 10px;">Invoice</button>` : ''}
+                    </div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
     return `
       <!-- Jobs Section -->
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
         <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
           Jobs &amp; Service Management
         </h2>
-        <button id="btnNewJob" class="btn-brand-primary">+ Book Job</button>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div class="view-toggle-group" role="tablist" aria-label="Jobs view mode">
+            <button type="button" id="btnJobsViewTable" class="view-toggle-btn ${this.jobsViewMode === 'table' ? 'active' : ''}">${icon('table', 13)} Table</button>
+            <button type="button" id="btnJobsViewBoard" class="view-toggle-btn ${this.jobsViewMode === 'board' ? 'active' : ''}">${icon('board', 13)} Board</button>
+          </div>
+          <button id="btnNewJob" class="btn-brand-primary">${icon('plus', 14)} Book Job</button>
+        </div>
       </div>
+      ${this.jobsViewMode === 'board' ? kanbanHtml : `
       <div class="ops-table-container" style="margin-bottom: 32px;">
         <table class="ops-table">
           <thead>
@@ -2051,7 +2312,7 @@ class OpsApp {
               <th style="text-align: right;">Quoted</th>
               <th style="text-align: right;">Actual Cost</th>
               <th style="text-align: right;">Contribution</th>
-              <th>Flags</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -2059,6 +2320,7 @@ class OpsApp {
           </tbody>
         </table>
       </div>
+      `}
 
       <!-- Civitas Property Watch: Inspections Section -->
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
@@ -3238,6 +3500,53 @@ class OpsApp {
         this.showToast('Incident Resolved', `${id} marked Resolved.`);
       });
     });
+    // Theme Toggle (Civitas Ivory Light / Heritage Forest Dark)
+    document.getElementById('btnToggleTheme')?.addEventListener('click', () => {
+      this.darkMode = !this.darkMode;
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset.theme = this.darkMode ? 'dark' : 'light';
+      }
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('civitas_mos_theme', this.darkMode ? 'dark' : 'light');
+      }
+      this.render();
+    });
+
+    // Executive Overview Timeframe Switcher
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-timeframe-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const range = btn.getAttribute('data-range') as '30d' | 'quarter' | 'ytd';
+        if (range) {
+          this.dashboardTimeframe = range;
+          this.render();
+        }
+      });
+    });
+
+    // Action Queue 1-Click Expense Approve
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-queue-approve-exp').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        if (!id) return;
+        try {
+          opsStore.approveExpense(id, 'Approved from Executive Action Queue');
+          this.showToast('Expense Approved', `${id} signed off and ready for payment.`);
+        } catch (err: any) {
+          this.showToast('Approval Error', err?.message || 'Could not approve expense.', 'error');
+        }
+      });
+    });
+
+    // Jobs Table / Kanban Board View Toggle
+    document.getElementById('btnJobsViewTable')?.addEventListener('click', () => {
+      this.jobsViewMode = 'table';
+      this.render();
+    });
+    document.getElementById('btnJobsViewBoard')?.addEventListener('click', () => {
+      this.jobsViewMode = 'board';
+      this.render();
+    });
+
     // Mobile Drawer Toggle
     const toggleMobileMenu = (open: boolean) => {
       this.mobileMenuOpen = open;
