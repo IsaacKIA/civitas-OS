@@ -126,10 +126,23 @@ class OpsApp {
       if (wasOffline) {
         this.showToast('Back Online', 'Connection restored — syncing latest field records with Supabase Cloud.', 'success');
         if (!opsStore.isDemoMode()) {
-          void opsStore.syncNowWithCloud('auto');
+          opsStore.handleForegroundResume();
         }
       }
       this.render();
+    });
+
+    // Mobile PWA background-to-foreground resume: immediately re-sync & restore Realtime socket
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && !opsStore.isDemoMode()) {
+        opsStore.handleForegroundResume();
+      }
+    });
+
+    window.addEventListener('pageshow', (ev) => {
+      if ((ev as PageTransitionEvent).persisted && !opsStore.isDemoMode()) {
+        opsStore.handleForegroundResume();
+      }
     });
   }
 

@@ -226,7 +226,43 @@ export class OpsStore {
   private cloudPushTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeRealtime: (() => void) | null = null;
   private applyingRemoteCloudState = false;
+  private hasPendingLocalChanges = false;
+  private lastResumeSyncAt = 0;
   private cloudLoginAttempts: Map<string, { count: number; lockedUntil: number }> = new Map();
+
+  private setPendingLocalChanges(pending: boolean): void {
+    this.hasPendingLocalChanges = pending;
+    if (typeof window !== 'undefined' && window.localStorage && !this.isDemoSandbox) {
+      try {
+        if (pending) {
+          window.localStorage.setItem('civitas_ops_pending_sync', '1');
+        } else {
+          window.localStorage.removeItem('civitas_ops_pending_sync');
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }
+
+  public handleForegroundResume(): void {
+    if (typeof window === 'undefined' || this.isDemoSandbox || this.cloudSync.provider !== 'supabase') {
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastResumeSyncAt < 2500) return;
+    this.lastResumeSyncAt = now;
+
+    // Re-attach Realtime socket if the mobile OS suspended it in background
+    if (!this.cloudSync.realtimeConnected && this.unsubscribeRealtime) {
+      try { this.unsubscribeRealtime(); } catch { /* ignore */ }
+      this.unsubscribeRealtime = null;
+    }
+    void this.syncNowWithCloud('auto');
+  }
 
   constructor() {
     const sbCfg = getSupabaseConfigInfo();
@@ -242,6 +278,13 @@ export class OpsStore {
       realtimeConnected: false
     };
     this.state = this.loadInitialState();
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        this.hasPendingLocalChanges = window.localStorage.getItem('civitas_ops_pending_sync') === '1';
+      } catch {
+        this.hasPendingLocalChanges = false;
+      }
+    }
     this.state.users = sanitizeUsersCredentials(
       this.state.users && this.state.users.length > 0 ? this.state.users : [...DEFAULT_USERS]
     );
@@ -303,6 +346,13 @@ export class OpsStore {
       }
     } else if (!enabled) {
       this.state = this.loadInitialState();
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        this.hasPendingLocalChanges = window.localStorage.getItem('civitas_ops_pending_sync') === '1';
+      } catch {
+        this.hasPendingLocalChanges = false;
+      }
+    }
       this.state.users = sanitizeUsersCredentials(this.state.users || [...DEFAULT_USERS]);
     }
     this.recalculateAll();
@@ -502,6 +552,12 @@ export class OpsStore {
     ) {
       return;
     }
+    this.setPendingLocalChanges(true);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.cloudSync = { ...this.cloudSync, status: 'offline', message: 'Saved locally — will sync when back online' };
+      this.notify();
+      return;
+    }
     if (this.cloudPushTimer) {
       clearTimeout(this.cloudPushTimer);
     }
@@ -522,6 +578,10 @@ export class OpsStore {
     this.cloudSync = { ...this.cloudSync, status: 'syncing', message: 'Syncing with Supabase...' };
     this.notify();
 
+    if (mode === 'auto' && this.hasPendingLocalChanges && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      return this.syncNowWithCloud('push');
+    }
+
     if (mode === 'push' || mode === 'force_push') {
       if (mode === 'force_push') {
         this.enforcePermission('IMPORT_RESET_DATABASE');
@@ -536,6 +596,7 @@ export class OpsStore {
       const expectedVer = mode === 'force_push' ? undefined : (currentVer > 0 ? currentVer : undefined);
       const pushRes = await pushCloudWorkspaceState(this.state, actor, nextVersion, expectedVer);
       if (pushRes.ok) {
+        this.setPendingLocalChanges(false);
         if (this.currentUser?.role === 'Founder / CEO') {
           void syncAuthorizedStaffWhitelist(this.state.users || []);
         }
@@ -549,6 +610,7 @@ export class OpsStore {
         };
         this.ensureRealtimeSubscription();
       } else if (pushRes.conflict) {
+        this.setPendingLocalChanges(false);
         // Concurrent update detected from another device: pull authoritative cloud snapshot instead of clobbering
         this.cloudSync = {
           ...this.cloudSync,
