@@ -106,11 +106,9 @@ class OpsApp {
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', (ev) => {
         if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
-          const searchEl = document.getElementById('inputGlobalTableSearch') as HTMLInputElement | null;
-          if (searchEl) {
+          if (this.screenMode === 'dashboard' && opsStore.getCurrentUser()) {
             ev.preventDefault();
-            searchEl.focus();
-            searchEl.select();
+            this.openCommandPalette();
           }
         } else if (ev.key === '/' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA' && document.activeElement?.tagName !== 'SELECT') {
           const searchEl = document.getElementById('inputGlobalTableSearch') as HTMLInputElement | null;
@@ -119,8 +117,14 @@ class OpsApp {
             searchEl.focus();
           }
         } else if (ev.key === 'Escape') {
+          const cmdk = document.getElementById('civCommandPalette');
+          const drawer = document.getElementById('civCustomerDrawer');
           const modal = document.getElementById('opsModal');
-          if (modal) {
+          if (cmdk) {
+            cmdk.remove();
+          } else if (drawer) {
+            drawer.remove();
+          } else if (modal) {
             this.closeModal();
           } else if (this.tableSearchQuery) {
             this.tableSearchQuery = '';
@@ -339,7 +343,7 @@ class OpsApp {
                 placeholder="Search clients, invoices, jobs..."
                 value="${this.escapeHtml(this.tableSearchQuery)}"
               />
-              <span id="badgeSearchMatchCount" class="ops-search-kbd">Ctrl+K</span>
+              <button type="button" id="badgeSearchMatchCount" class="ops-search-kbd" title="Open Command Palette (Ctrl+K)" style="border: none; cursor: pointer;">Ctrl+K</button>
             </div>
 
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -674,7 +678,7 @@ class OpsApp {
                 Local Dev Demo &rarr;
               </button>
             ` : `
-              <span style="font-size: 11px; color: #64748b; font-weight: 600;">🔒 End-to-End Authenticated</span>
+              <span style="font-size: 11px; color: #64748b; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;">${icon('lock', 12)} End-to-End Authenticated</span>
             `}
           </div>
         </div>
@@ -839,7 +843,7 @@ class OpsApp {
             <button class="btn-brand-outline btn-reject-expense" data-id="${e.expenseId}" style="padding: 4px 10px; font-size: 11px; color: #b91c1c; border-color: #fecaca; margin-left: 4px;">
               ✕ Reject
             </button>
-          ` : `<span style="font-size: 11px; color: #64748b; font-weight: 600;">🔒 Requires Founder / CEO</span>`}
+          ` : `<span style="font-size: 11px; color: #64748b; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">${icon('lock', 11)} Requires Founder / CEO</span>`}
         </td>
       </tr>
     `).join('');
@@ -858,7 +862,7 @@ class OpsApp {
           ${p.changedFlag ? `<span class="ops-badge badge-attention">${p.changedFlag}</span>` : `<span class="ops-badge badge-ok">Protected &amp; Intact</span>`}
           ${isCEO && p.status === 'Closed' ? `
             <button class="btn-brand-outline btn-reopen-period" data-month="${p.month}" style="padding: 2px 8px; font-size: 10px; margin-left: 6px; color: #b45309; border-color: #fcd34d;">
-              🔓 Reopen
+              ${icon('unlock', 11)} Reopen
             </button>
           ` : ''}
         </td>
@@ -911,7 +915,7 @@ class OpsApp {
           <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0 0 6px 0;">Audit Trail Events</p>
           <h3 style="font-size: 24px; font-weight: 800; color: #1e293b; margin: 0;">${state.auditLogs.length} Logged</h3>
           <p style="font-size: 11px; color: ${auditIntegrity.valid ? '#15803d' : '#b91c1c'}; font-weight: 600; margin: 4px 0 0 0;">
-            ${auditIntegrity.valid ? '✓ Hash Chain Verified (Unlimited Retention)' : '⚠️ Hash Chain Alert'}
+            ${auditIntegrity.valid ? `${icon('check', 12)} Hash Chain Verified (Unlimited Retention)` : `${icon('alert', 12)} Hash Chain Alert`}
           </p>
         </div>
       </div>
@@ -1008,7 +1012,7 @@ class OpsApp {
           </select>
           ${isCEO ? `
             <button id="btnLockClosePeriod" class="btn-brand-terracotta" style="font-size: 12px;">
-              🔒 Lock &amp; Close Period
+              ${icon('lock', 13)} Lock &amp; Close Period
             </button>
           ` : `<span class="ops-badge badge-pending">CEO Authority Required</span>`}
         </div>
@@ -1109,7 +1113,7 @@ class OpsApp {
           5. Recent System Activity Log
         </h2>
         <button id="btnExportAuditCsv" class="btn-brand-outline" style="font-size: 11px; padding: 5px 12px;">
-          📊 Export Audit Trail (CSV)
+          ${icon('download', 13)} Export Audit Trail (CSV)
         </button>
       </div>
       <div class="ops-table-container" style="margin-bottom: 32px;">
@@ -1336,6 +1340,11 @@ class OpsApp {
     const careDash = hasRev ? (careRev / divTotal) * donutCirc : 0;
     const watchDash = hasRev ? (watchRev / divTotal) * donutCirc : 0;
 
+    const revSpark = this.renderMiniSparkline(mgmt.months.map(m => m.totalRevenue), '#075545');
+    const cashSpark = this.renderMiniSparkline(mgmt.months.map(m => m.cashReceivedCustomers), '#15803d');
+    const profitSpark = this.renderMiniSparkline(mgmt.months.map(m => m.operatingProfit), opProfit >= 0 ? '#15803d' : '#b91c1c');
+    const cashBalSpark = this.renderMiniSparkline(mgmt.months.map(m => m.closingCash), '#0d9488');
+
     return `
       <!-- Humanized Executive Greeting & Timeframe Bar -->
       <div class="exec-greeting-bar">
@@ -1519,7 +1528,10 @@ class OpsApp {
             <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0;">Revenue Invoiced</p>
             <span class="kpi-drill-hint">Invoices &rarr;</span>
           </div>
-          <h3 style="font-size: 24px; font-weight: 800; color: #075545; margin: 0;">${currency}${totalRev.toFixed(2)}</h3>
+          <div class="kpi-sparkline-row">
+            <h3 style="font-size: 22px; font-weight: 800; color: #075545; margin: 0;">${currency}${totalRev.toFixed(2)}</h3>
+            ${revSpark}
+          </div>
           <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">Before tax, net of credit notes</p>
         </div>
 
@@ -1528,7 +1540,10 @@ class OpsApp {
             <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0;">Cash Received</p>
             <span class="kpi-drill-hint">Receipts &rarr;</span>
           </div>
-          <h3 style="font-size: 24px; font-weight: 800; color: #15803d; margin: 0;">${currency}${cashRec.toFixed(2)}</h3>
+          <div class="kpi-sparkline-row">
+            <h3 style="font-size: 22px; font-weight: 800; color: #15803d; margin: 0;">${currency}${cashRec.toFixed(2)}</h3>
+            ${cashSpark}
+          </div>
           <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">Payments register only</p>
         </div>
 
@@ -1567,7 +1582,10 @@ class OpsApp {
             <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0;">Operating Profit / (Loss)</p>
             <span class="kpi-drill-hint">Accounts &rarr;</span>
           </div>
-          <h3 style="font-size: 22px; font-weight: 800; color: ${opProfit >= 0 ? '#15803d' : '#b91c1c'}; margin: 0;">${currency}${opProfit.toFixed(2)}</h3>
+          <div class="kpi-sparkline-row">
+            <h3 style="font-size: 22px; font-weight: 800; color: ${opProfit >= 0 ? '#15803d' : '#b91c1c'}; margin: 0;">${currency}${opProfit.toFixed(2)}</h3>
+            ${profitSpark}
+          </div>
           <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">After depreciation, before tax</p>
         </div>
 
@@ -1576,7 +1594,10 @@ class OpsApp {
             <p style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0;">Available Cash Balance</p>
             <span class="kpi-drill-hint">Cash Flow &rarr;</span>
           </div>
-          <h3 style="font-size: 22px; font-weight: 800; color: #075545; margin: 0;">${currency}${cashBal.toFixed(2)}</h3>
+          <div class="kpi-sparkline-row">
+            <h3 style="font-size: 22px; font-weight: 800; color: #075545; margin: 0;">${currency}${cashBal.toFixed(2)}</h3>
+            ${cashBalSpark}
+          </div>
           <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">Reserve threshold: ${currency}${state.settings.minimumCashReserve}</p>
         </div>
 
@@ -1704,7 +1725,7 @@ class OpsApp {
             <span>Apply Tax: <strong>${state.settings.applyTax}</strong> (${Math.round((state.settings.taxRate || 0) * 100)}%)</span>
           </div>
           <button id="btnExportMgmtCsv" class="btn-brand-outline" style="font-size: 12px; padding: 6px 12px; border-color: #075545; color: #075545; font-weight: 700;">
-            📊 Export 12-Month Accounts (Excel/CSV)
+            ${icon('download', 13)} Export 12-Month Accounts (CSV)
           </button>
         </div>
       </div>
@@ -1931,15 +1952,37 @@ class OpsApp {
         </div>
       </div>
 
+      <!-- Visual Receivables Ageing Composition Bar -->
+      <div class="composition-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px;">
+          <span style="font-weight: 800; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; color: #075545;">Receivables Ageing Composition</span>
+          <span style="color: var(--text-muted); font-weight: 700;">Total Open Receivables: <strong style="color: ${totalRec > 0 ? '#b91c1c' : '#15803d'};">${currency}${totalRec.toFixed(2)}</strong></span>
+        </div>
+        <div class="composition-bar-track">
+          ${totalRec > 0 ? `
+            <div class="composition-seg" style="width: ${Math.round((current / totalRec) * 100)}%; background: #075545;" title="Current: ${currency}${current.toFixed(2)}"></div>
+            <div class="composition-seg" style="width: ${Math.round((b30 / totalRec) * 100)}%; background: #d97706;" title="1-30 Days: ${currency}${b30.toFixed(2)}"></div>
+            <div class="composition-seg" style="width: ${Math.round((b60 / totalRec) * 100)}%; background: #dc2626;" title="31-60 Days: ${currency}${b60.toFixed(2)}"></div>
+            <div class="composition-seg" style="width: ${Math.round(((b90 + over90) / totalRec) * 100)}%; background: #7f1d1d;" title="61-90+ Days: ${currency}${(b90 + over90).toFixed(2)}"></div>
+          ` : `<div class="composition-seg" style="width: 100%; background: #10b981;"></div>`}
+        </div>
+        <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted);">
+          <span><strong style="color:#075545;">Current:</strong> ${totalRec > 0 ? Math.round((current / totalRec) * 100) : 100}%</span>
+          <span><strong style="color:#d97706;">1–30d:</strong> ${totalRec > 0 ? Math.round((b30 / totalRec) * 100) : 0}%</span>
+          <span><strong style="color:#dc2626;">31–60d:</strong> ${totalRec > 0 ? Math.round((b60 / totalRec) * 100) : 0}%</span>
+          <span><strong style="color:#7f1d1d;">61–90+d:</strong> ${totalRec > 0 ? Math.round(((b90 + over90) / totalRec) * 100) : 0}%</span>
+        </div>
+      </div>
+
       <!-- Invoices Register -->
       <div style="display: flex; justify-content: space-between; align-items: center; margin: 24px 0 12px 0;">
         <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
           Invoices &amp; Receivables Register
         </h2>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button id="btnExportInvoicesCsv" class="btn-brand-outline" style="font-size: 11px; padding: 6px 10px;">📊 Export CSV</button>
-          <button id="btnRunRetainerBilling" class="btn-brand-outline" style="border-color: #1d4ed8; color: #1d4ed8; font-weight: 700;" title="Auto-generate monthly recurring jobs, inspections &amp; invoices for active Civitas Care &amp; Property Watch retainers">⚡ Run Monthly Retainer Billing</button>
-          <button id="btnUploadInvoiceQuick" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">📤 Upload Invoice</button>
+          <button id="btnExportInvoicesCsv" class="btn-brand-outline" style="font-size: 11px; padding: 6px 10px;">${icon('download', 12)} Export CSV</button>
+          <button id="btnRunRetainerBilling" class="btn-brand-outline" style="border-color: #1d4ed8; color: #1d4ed8; font-weight: 700;" title="Auto-generate monthly recurring jobs, inspections &amp; invoices for active Civitas Care &amp; Property Watch retainers">${icon('spark', 13)} Run Retainer Billing</button>
+          <button id="btnUploadInvoiceQuick" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">${icon('upload', 13)} Upload Invoice</button>
           <button id="btnNewInvoice" class="btn-brand-primary">+ Create Invoice</button>
         </div>
       </div>
@@ -1960,7 +2003,7 @@ class OpsApp {
             </tr>
           </thead>
           <tbody>
-            ${invoiceRowsHtml || '<tr><td colspan="10" style="text-align: center; color: #64748b;">No invoices issued yet.</td></tr>'}
+            ${invoiceRowsHtml || this.renderEmptyStateRow(10, 'invoices', 'No tax invoices issued yet', 'Create an invoice directly or upload a document to post automatically.')}
           </tbody>
         </table>
       </div>
@@ -1971,8 +2014,8 @@ class OpsApp {
           Payments &amp; Cash Received Register (Cash &ne; Revenue)
         </h2>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button id="btnExportPaymentsCsv" class="btn-brand-outline" style="font-size: 11px; padding: 6px 10px;">📊 Export Receipts &amp; WHT (CSV)</button>
-          <button id="btnUploadReceiptQuick" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">📤 Upload Receipt</button>
+          <button id="btnExportPaymentsCsv" class="btn-brand-outline" style="font-size: 11px; padding: 6px 10px;">${icon('download', 12)} Export Receipts &amp; WHT (CSV)</button>
+          <button id="btnUploadReceiptQuick" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">${icon('upload', 13)} Upload Receipt</button>
           <button id="btnNewPayment" class="btn-brand-primary">+ Record Payment</button>
         </div>
       </div>
@@ -1991,7 +2034,7 @@ class OpsApp {
             </tr>
           </thead>
           <tbody>
-            ${paymentRowsHtml || '<tr><td colspan="8" style="text-align: center; color: #64748b;">No cash receipts recorded yet.</td></tr>'}
+            ${paymentRowsHtml || this.renderEmptyStateRow(8, 'capital', 'No cash receipts recorded yet', 'Record a Mobile Money, Bank, or Cash payment against an open invoice.')}
           </tbody>
         </table>
       </div>
@@ -2002,30 +2045,44 @@ class OpsApp {
   // TAB 4: SALES PIPELINE & CUSTOMERS
   // ==========================================
   private renderSalesTab(state: OpsDatabaseState, currency: string): string {
-    const custRowsHtml = state.customers.map(c => `
-      <tr>
-        <td style="font-weight: 700; color: #075545;">${c.customerId}</td>
-        <td style="font-weight: 600;">${c.customerName}</td>
+    const custRowsHtml = state.customers.map(c => {
+      const initials = c.customerName.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase() || 'CL';
+      return `
+      <tr class="customer-row-clickable" data-customer-id="${c.customerId}">
+        <td style="font-weight: 700; color: #075545; font-family: monospace;">${c.customerId}</td>
+        <td>
+          <div style="display: flex; align-items: center; gap: 9px;">
+            <span class="civ-table-avatar">${this.escapeHtml(initials)}</span>
+            <div>
+              <div style="font-weight: 700;">${this.escapeHtml(c.customerName)}</div>
+              ${c.email ? `<div style="font-size: 10.5px; color: var(--text-muted);">${this.escapeHtml(c.email)}</div>` : ''}
+            </div>
+          </div>
+        </td>
         <td>${c.category}</td>
-        <td>${c.phone}</td>
+        <td>${this.escapeHtml(c.phone)}</td>
         <td>${c.area}</td>
         <td>${c.leadSource}</td>
         <td style="text-align: right; font-weight: 600;">${currency}${roundMoney(c.totalBilled || 0).toFixed(2)}</td>
         <td style="text-align: right; color: ${(c.outstanding || 0) > 0 ? '#b91c1c' : '#15803d'}; font-weight: 700;">
           ${currency}${roundMoney(c.outstanding || 0).toFixed(2)}
         </td>
-        <td>
+        <td style="white-space: nowrap;">
           <span class="ops-badge ${c.status === 'Active' ? 'badge-ok' : c.status === 'Closed' ? 'badge-attention' : 'badge-pending'}">
             ${c.status}
           </span>
+          <button class="btn-brand-outline btn-inspect-cust" data-id="${c.customerId}" style="padding: 2px 8px; font-size: 10px; margin-left: 6px; color: #075545;">
+            360°
+          </button>
           ${opsStore.canCurrentUser('MANAGE_CUSTOMERS_QUOTES') ? `
-            <button class="btn-brand-outline btn-edit-cust" data-id="${c.customerId}" style="padding: 2px 7px; font-size: 10px; margin-left: 6px;">
+            <button class="btn-brand-outline btn-edit-cust" data-id="${c.customerId}" style="padding: 2px 7px; font-size: 10px; margin-left: 4px;">
               Edit
             </button>
           ` : ''}
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     const enqRowsHtml = state.enquiries.map(e => `
       <tr>
@@ -2100,7 +2157,7 @@ class OpsApp {
             </tr>
           </thead>
           <tbody>
-            ${custRowsHtml || '<tr><td colspan="9" style="text-align: center; color: #64748b;">No customers registered yet.</td></tr>'}
+            ${custRowsHtml || this.renderEmptyStateRow(9, 'clients', 'No clients registered yet', 'Add your first homeowner, landlord, or corporate client to begin.')}
           </tbody>
         </table>
       </div>
@@ -2316,7 +2373,7 @@ class OpsApp {
             </tr>
           </thead>
           <tbody>
-            ${jobRowsHtml || '<tr><td colspan="10" style="text-align: center; color: #64748b;">No jobs booked yet.</td></tr>'}
+            ${jobRowsHtml || this.renderEmptyStateRow(10, 'jobs', 'No service jobs booked yet', 'Book a Civitas Fix, Care, or Property Watch job or approve a quotation.')}
           </tbody>
         </table>
       </div>
@@ -2552,7 +2609,7 @@ class OpsApp {
           </p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button id="btnExportExpensesCsv" class="btn-brand-outline" style="font-size: 12px; padding: 7px 12px;">📊 Export Expenses (CSV)</button>
+          <button id="btnExportExpensesCsv" class="btn-brand-outline" style="font-size: 12px; padding: 7px 12px;">${icon('download', 13)} Export Expenses (CSV)</button>
           <button id="btnNewExpense" class="btn-brand-primary">+ Record Expense</button>
         </div>
       </div>
@@ -2711,6 +2768,35 @@ class OpsApp {
         </div>
       </div>
 
+      <!-- Visual Capital Stack Composition Bar -->
+      ${(() => {
+        const eq = Math.max(0, cashSummary.netFounderEquity);
+        const gr = Math.max(0, totalGrantsIn);
+        const ln = Math.max(0, cashSummary.loansPayable);
+        const stackTotal = Math.max(1, eq + gr + ln);
+        const eqPct = Math.round((eq / stackTotal) * 100);
+        const grPct = Math.round((gr / stackTotal) * 100);
+        const lnPct = Math.max(0, 100 - eqPct - grPct);
+        return `
+          <div class="composition-card">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px;">
+              <span style="font-weight: 800; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; color: #075545;">Capital Structure Stack (Equity vs. Ring-Fenced Grants vs. Debt)</span>
+              <span style="color: var(--text-muted); font-weight: 700;">Total Capital Pool: <strong>${currency}${roundMoney(eq + gr + ln).toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong></span>
+            </div>
+            <div class="composition-bar-track">
+              <div class="composition-seg" style="width: ${eqPct}%; background: #075545;" title="Net Founder Equity: ${currency}${eq.toFixed(2)}"></div>
+              <div class="composition-seg" style="width: ${grPct}%; background: #1d4ed8;" title="Restricted Grants: ${currency}${gr.toFixed(2)}"></div>
+              <div class="composition-seg" style="width: ${lnPct}%; background: #E4693F;" title="Loans Payable: ${currency}${ln.toFixed(2)}"></div>
+            </div>
+            <div style="display: flex; gap: 18px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted);">
+              <span><strong style="color:#075545;">Founder Equity:</strong> ${eqPct}% (${currency}${eq.toFixed(0)})</span>
+              <span><strong style="color:#1d4ed8;">NEIP &amp; Donor Grants:</strong> ${grPct}% (${currency}${gr.toFixed(0)})</span>
+              <span><strong style="color:#E4693F;">Loans Payable:</strong> ${lnPct}% (${currency}${ln.toFixed(0)})</span>
+            </div>
+          </div>
+        `;
+      })()}
+
       <!-- Accounting Treatment Governance Banner -->
       <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #075545; padding: 12px 16px; border-radius: 8px; margin-bottom: 22px; font-size: 11.5px; color: #334155; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
         <div>
@@ -2731,7 +2817,7 @@ class OpsApp {
         <h2 style="font-size: 16px; font-weight: 800; color: #075545; text-transform: uppercase; margin: 0;">
           1. Capital, Grants, Loans &amp; Founder Drawings Ledger
         </h2>
-        <button id="btnExportFundingCsv" class="btn-brand-outline" style="font-size: 11px; padding: 5px 12px;">📊 Export Capital &amp; Grant Ledger (CSV)</button>
+        <button id="btnExportFundingCsv" class="btn-brand-outline" style="font-size: 11px; padding: 5px 12px;">${icon('download', 12)} Export Capital &amp; Grant Ledger (CSV)</button>
       </div>
       <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;">
         Planning scenarios (${currency}80,000 NEIP Grant Request &amp; ${currency}18,000 Pre-Funding Capital) are separated from actual settled cash movements.
@@ -2816,7 +2902,7 @@ class OpsApp {
         <td style="white-space: nowrap;">
           ${opsStore.canCurrentUser('MANAGE_ASSETS') ? `
             <button class="btn-brand-outline btn-edit-asset" data-id="${a.assetId}" style="padding: 2px 7px; font-size: 10px;">Edit</button>
-            <button class="btn-brand-outline btn-maint-asset" data-id="${a.assetId}" style="padding: 2px 7px; font-size: 10px; margin-left: 4px; color: #075545;">🔧 Service</button>
+            <button class="btn-brand-outline btn-maint-asset" data-id="${a.assetId}" style="padding: 2px 7px; font-size: 10px; margin-left: 4px; color: #075545;">${icon('wrench', 11)} Service</button>
           ` : ''}
         </td>
       </tr>
@@ -2870,7 +2956,7 @@ class OpsApp {
           </p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button id="btnNewMaintenance" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">🔧 Log Maintenance</button>
+          <button id="btnNewMaintenance" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">${icon('wrench', 13)} Log Maintenance</button>
           <button id="btnNewAsset" class="btn-brand-primary">+ Add Equipment Asset</button>
         </div>
       </div>
@@ -2892,7 +2978,7 @@ class OpsApp {
             </tr>
           </thead>
           <tbody>
-            ${assetRowsHtml || '<tr><td colspan="11" style="text-align: center; color: #64748b;">No equipment registered yet. Click <strong>+ Add Equipment Asset</strong> to add machines, tools, ladders, or IT assets.</td></tr>'}
+            ${assetRowsHtml || this.renderEmptyStateRow(11, 'equipment', 'No equipment assets registered yet', 'Click Add Equipment Asset to record machines, tools, and automatic depreciation.')}
           </tbody>
         </table>
       </div>
@@ -3255,10 +3341,10 @@ class OpsApp {
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           <button type="button" id="btnPrintSuiteUpload" class="btn-brand-outline" style="border-color: #075545; color: #075545; font-weight: 700;">
-            📤 Upload Quote / Invoice / Receipt
+            ${icon('upload', 14)} Upload Quote / Invoice / Receipt
           </button>
           <button type="button" id="btnPrintSelectedDocs" class="btn-brand-primary" ${this.selectedPrintDocKeys.size === 0 ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''}>
-            🖨️ Generate PDF for Selected (${this.selectedPrintDocKeys.size})
+            ${icon('documents', 14)} Generate PDF for Selected (${this.selectedPrintDocKeys.size})
           </button>
         </div>
       </div>
@@ -3500,6 +3586,27 @@ class OpsApp {
         this.showToast('Incident Resolved', `${id} marked Resolved.`);
       });
     });
+    // Spotlight Command Palette trigger on topbar Ctrl+K button
+    document.getElementById('badgeSearchMatchCount')?.addEventListener('click', () => {
+      this.openCommandPalette();
+    });
+
+    // Customer 360° Slide-Over Drawer triggers
+    this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-inspect-cust').forEach(btn => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const id = btn.getAttribute('data-id');
+        if (id) this.showCustomerDrawer(id);
+      });
+    });
+    this.mountEl.querySelectorAll<HTMLTableRowElement>('.customer-row-clickable').forEach(row => {
+      row.addEventListener('click', (ev) => {
+        if ((ev.target as HTMLElement)?.closest('button, a, input')) return;
+        const id = row.getAttribute('data-customer-id');
+        if (id) this.showCustomerDrawer(id);
+      });
+    });
+
     // Theme Toggle (Civitas Ivory Light / Heritage Forest Dark)
     document.getElementById('btnToggleTheme')?.addEventListener('click', () => {
       this.darkMode = !this.darkMode;
@@ -7130,7 +7237,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; font-size: 12px;">
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Authenticated Session</div>
-              <div style="font-weight: 700; color: #075545; margin-top: 3px;">${cs.authEmail ? `🔒 ${this.escapeHtml(cs.authEmail)}` : '⚠️ Not Signed Into Cloud Auth'}</div>
+              <div style="font-weight: 700; color: #075545; margin-top: 3px; display: inline-flex; align-items: center; gap: 5px;">${cs.authEmail ? `${icon('lock', 13)} ${this.escapeHtml(cs.authEmail)}` : `${icon('alert', 13)} Not Signed Into Cloud Auth`}</div>
             </div>
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Workspace &amp; Private Portal</div>
@@ -7138,7 +7245,7 @@ An official PDF condition report is available upon request. Thank you for choosi
             </div>
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Cloud Version &amp; Realtime</div>
-              <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">v${cs.cloudVersion} &bull; ${cs.realtimeConnected ? '🟢 Realtime Connected' : '⚪ Standby'}</div>
+              <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">v${cs.cloudVersion} &bull; <span style="color: ${cs.realtimeConnected ? '#15803d' : '#64748b'};">${cs.realtimeConnected ? 'Realtime Connected' : 'Standby'}</span></div>
             </div>
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Last Synced</div>
@@ -7153,11 +7260,11 @@ An official PDF condition report is available upon request. Thank you for choosi
           ` : ''}
 
           <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
-            <button type="button" id="btnCloudPullSync" class="btn-brand-primary" style="font-size: 12px; padding: 8px 14px;">🔄 Sync Now (Pull &amp; Verify)</button>
-            <button type="button" id="btnCloudForcePush" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px;">☁️ Push Local State to Cloud</button>
-            <button type="button" id="btnCopySupabaseSql" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; border-color: #1d4ed8; color: #1d4ed8;">📋 Copy Lockdown SQL</button>
-            <a href="${cs.sqlEditorUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">⚡ SQL Editor &nearr;</a>
-            <a href="${cs.authUsersUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">👥 Manage Auth Users &nearr;</a>
+            <button type="button" id="btnCloudPullSync" class="btn-brand-primary" style="font-size: 12px; padding: 8px 14px;">${icon('refresh', 13)} Sync Now (Pull &amp; Verify)</button>
+            <button type="button" id="btnCloudForcePush" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px;">${icon('cloud', 13)} Push Local State to Cloud</button>
+            <button type="button" id="btnCopySupabaseSql" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; border-color: #1d4ed8; color: #1d4ed8;">${icon('copy', 13)} Copy Lockdown SQL</button>
+            <a href="${cs.sqlEditorUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">${icon('external', 12)} SQL Editor</a>
+            <a href="${cs.authUsersUrl}" target="_blank" rel="noopener" class="btn-brand-outline" style="font-size: 12px; padding: 8px 14px; text-decoration: none;">${icon('team', 13)} Manage Auth Users</a>
           </div>
 
           <div style="margin-bottom: 14px;">
@@ -7220,7 +7327,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           return `
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #f1f5f9;">
               <div>
-                <strong style="color: #0f172a;">🔒 ${this.escapeHtml(d.file_name)}</strong>
+                <strong style="color: #0f172a; display: inline-flex; align-items: center; gap: 5px;">${icon('lock', 12)} ${this.escapeHtml(d.file_name)}</strong>
                 <span style="margin-left: 6px; font-size: 10px; color: #64748b;">(${this.escapeHtml(d.doc_type)}${d.party_name ? ' · ' + this.escapeHtml(d.party_name) : ''})</span>
               </div>
               ${linkUrl ? `<a href="${this.escapeHtml(linkUrl)}" target="_blank" rel="noopener" style="color: #075545; font-weight: 700; text-decoration: none;">Signed Link &nearr;</a>` : ''}
@@ -7229,6 +7336,360 @@ An official PDF condition report is available upon request. Thank you for choosi
         }).join('');
       });
     });
+  }
+
+  private renderMiniSparkline(values: number[], strokeColor: string): string {
+    const pts = values.length >= 2 ? values : [0, 0];
+    const minV = Math.min(0, ...pts);
+    const maxV = Math.max(1, ...pts);
+    const span = Math.max(1, maxV - minV);
+    const w = 78;
+    const h = 28;
+    const step = w / (pts.length - 1);
+    const coords = pts.map((v, i) => `${roundMoney(i * step)},${roundMoney(h - 3 - ((v - minV) / span) * (h - 6))}`).join(' ');
+    return `
+      <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display: block; flex-shrink: 0; overflow: visible;" aria-hidden="true">
+        <polyline fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${coords}" opacity="0.85"/>
+      </svg>
+    `;
+  }
+
+  private renderEmptyStateRow(colSpan: number, iconName: Parameters<typeof icon>[0], title: string, subtitle: string): string {
+    return `
+      <tr>
+        <td colspan="${colSpan}" style="padding: 0; border-bottom: none;">
+          <div class="civ-empty-state">
+            <div class="civ-empty-icon-ring">${icon(iconName, 20)}</div>
+            <div style="font-size: 13.5px; font-weight: 700;">${this.escapeHtml(title)}</div>
+            <div style="font-size: 12px; color: var(--text-muted); max-width: 400px;">${this.escapeHtml(subtitle)}</div>
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  private showCustomerDrawer(customerId: string): void {
+    document.getElementById('civCustomerDrawer')?.remove();
+    const state = opsStore.getState();
+    const cust = state.customers.find(c => c.customerId === customerId);
+    if (!cust) return;
+    const currency = state.settings.currencySymbol;
+    const props = state.properties.filter(p => p.customerId === customerId);
+    const jobs = state.jobs.filter(j => j.customerId === customerId);
+    const invoices = state.invoices.filter(i => i.customerId === customerId && i.cancelled !== 'Yes');
+    const initials = cust.customerName.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('').toUpperCase() || 'CL';
+    const totalBilled = roundMoney(invoices.reduce((s, i) => s + (i.netRevenue || i.amountBeforeTax || 0), 0));
+    const totalPaid = roundMoney(invoices.reduce((s, i) => s + (i.paymentsReceived || 0), 0));
+    const totalDue = roundMoney(invoices.reduce((s, i) => s + Math.max(0, i.balance || 0), 0));
+    const waLink = formatGhanaWhatsAppLink(cust.phone || '', `Hello ${cust.customerName}, this is Civitas Estate & Maintenance regarding your account.`);
+
+    const wrap = document.createElement('div');
+    wrap.id = 'civCustomerDrawer';
+    wrap.className = 'civ-drawer-backdrop';
+    wrap.innerHTML = `
+      <div class="civ-drawer-panel" role="dialog" aria-label="Customer 360 Profile">
+        <div class="civ-drawer-header">
+          <div style="display: flex; align-items: center; gap: 12px;">
+            <span class="avatar-chip" style="width: 44px; height: 44px; font-size: 15px; border-radius: 12px;">${this.escapeHtml(initials)}</span>
+            <div>
+              <div style="font-size: 11px; font-family: monospace; font-weight: 800; color: #075545;">${cust.customerId} &middot; ${cust.category}</div>
+              <h3 style="margin: 2px 0 2px 0; font-family: var(--font-serif); font-size: 24px; font-weight: 700; line-height: 1.1;">${this.escapeHtml(cust.customerName)}</h3>
+              <div style="font-size: 12px; color: var(--text-muted);">${cust.area} &middot; Acquired ${cust.dateAcquired || 'N/A'}</div>
+            </div>
+          </div>
+          <button type="button" id="btnCloseCustomerDrawer" class="btn-brand-outline" style="padding: 5px 10px; font-size: 13px;">&times;</button>
+        </div>
+
+        <div class="civ-drawer-body">
+          <!-- Contact & Quick Actions -->
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px;">
+            <a href="${waLink}" target="_blank" rel="noopener" class="btn-brand-primary" style="text-decoration: none; font-size: 12px; padding: 7px 14px;">${icon('phone', 13)} WhatsApp Client</a>
+            ${opsStore.canCurrentUser('MANAGE_CUSTOMERS_QUOTES') ? `<button type="button" id="btnDrawerEditCust" class="btn-brand-outline" style="font-size: 12px; padding: 7px 12px;">${icon('edit', 13)} Edit Profile</button>` : ''}
+            ${opsStore.canCurrentUser('MANAGE_CUSTOMERS_QUOTES') ? `<button type="button" id="btnDrawerAddProp" class="btn-brand-outline" style="font-size: 12px; padding: 7px 12px;">${icon('building', 13)} Add Property</button>` : ''}
+            ${opsStore.canCurrentUser('MANAGE_INVOICES_PAYMENTS') ? `<button type="button" id="btnDrawerNewInv" class="btn-brand-outline" style="font-size: 12px; padding: 7px 12px;">${icon('invoices', 13)} Issue Invoice</button>` : ''}
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px;">
+            <div class="ops-card" style="padding: 12px;">
+              <div class="bento-label">Total Billed</div>
+              <div style="font-size: 17px; font-weight: 800; color: #075545; font-variant-numeric: tabular-nums;">${currency}${totalBilled.toFixed(2)}</div>
+            </div>
+            <div class="ops-card" style="padding: 12px;">
+              <div class="bento-label">Cash Paid</div>
+              <div style="font-size: 17px; font-weight: 800; color: #15803d; font-variant-numeric: tabular-nums;">${currency}${totalPaid.toFixed(2)}</div>
+            </div>
+            <div class="ops-card" style="padding: 12px;">
+              <div class="bento-label">Balance Due</div>
+              <div style="font-size: 17px; font-weight: 800; color: ${totalDue > 0 ? '#b91c1c' : '#15803d'}; font-variant-numeric: tabular-nums;">${currency}${totalDue.toFixed(2)}</div>
+            </div>
+          </div>
+
+          <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 18px; display: flex; flex-direction: column; gap: 4px;">
+            <div>${icon('phone', 12)} <strong>Phone:</strong> ${this.escapeHtml(cust.phone)}</div>
+            ${cust.email ? `<div>${icon('mail', 12)} <strong>Email:</strong> ${this.escapeHtml(cust.email)}</div>` : ''}
+            ${cust.feedbackNotes ? `<div><strong>Notes:</strong> ${this.escapeHtml(cust.feedbackNotes)}</div>` : ''}
+          </div>
+
+          <!-- Registered Properties -->
+          <div style="margin-bottom: 18px;">
+            <div class="bento-label" style="margin-bottom: 8px;">Registered Properties (${props.length})</div>
+            ${props.length === 0 ? `<div style="font-size: 12px; color: var(--text-muted);">No properties registered yet.</div>` : props.map(p => `
+              <div class="action-queue-item" style="margin-bottom: 6px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 700;">${p.propertyId} &middot; ${this.escapeHtml(p.addressOrDescription)}</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">${p.propertyType} &middot; ${p.area} &middot; ${p.propertyUse}</div>
+                </div>
+                <span class="ops-badge badge-ok">${p.active === 'Yes' ? 'Active' : 'Inactive'}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Service Jobs History -->
+          <div style="margin-bottom: 18px;">
+            <div class="bento-label" style="margin-bottom: 8px;">Service Jobs (${jobs.length})</div>
+            ${jobs.length === 0 ? `<div style="font-size: 12px; color: var(--text-muted);">No jobs booked for this client yet.</div>` : jobs.slice(0, 6).map(j => `
+              <div class="action-queue-item" style="margin-bottom: 6px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 700;">${j.jobId} &middot; ${this.escapeHtml(j.description || 'Service job')}</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">${j.scheduledDate || 'TBD'} &middot; ${currency}${roundMoney(j.quotedAmount || 0).toFixed(2)}</div>
+                </div>
+                <span class="ops-badge ${['Invoiced', 'Paid', 'Closed'].includes(j.status) ? 'badge-ok' : 'badge-pending'}">${j.status}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Invoices -->
+          <div>
+            <div class="bento-label" style="margin-bottom: 8px;">Tax Invoices (${invoices.length})</div>
+            ${invoices.length === 0 ? `<div style="font-size: 12px; color: var(--text-muted);">No invoices issued yet.</div>` : invoices.slice(0, 6).map(inv => `
+              <div class="action-queue-item" style="margin-bottom: 6px;">
+                <div>
+                  <div style="font-size: 12.5px; font-weight: 700;">${inv.invoiceNo} &middot; ${currency}${roundMoney(inv.amountBeforeTax).toFixed(2)}</div>
+                  <div style="font-size: 11px; color: var(--text-muted);">Issued ${inv.invoiceDate} &middot; Bal: ${currency}${roundMoney(inv.balance || 0).toFixed(2)}</div>
+                </div>
+                <button type="button" class="queue-pill-btn btn-drawer-print-inv" data-id="${inv.invoiceNo}">Print PDF</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', (ev) => {
+      if (ev.target === wrap) wrap.remove();
+    });
+    document.getElementById('btnCloseCustomerDrawer')?.addEventListener('click', () => wrap.remove());
+    document.getElementById('btnDrawerEditCust')?.addEventListener('click', () => {
+      wrap.remove();
+      this.showEditCustomerModal(customerId);
+    });
+    document.getElementById('btnDrawerAddProp')?.addEventListener('click', () => {
+      wrap.remove();
+      this.showNewPropertyModal();
+    });
+    document.getElementById('btnDrawerNewInv')?.addEventListener('click', () => {
+      wrap.remove();
+      this.showNewInvoiceModal();
+    });
+    wrap.querySelectorAll<HTMLButtonElement>('.btn-drawer-print-inv').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const invNo = btn.getAttribute('data-id');
+        if (invNo) this.printInvoice(invNo);
+      });
+    });
+  }
+
+  private openCommandPalette(): void {
+    document.getElementById('civCommandPalette')?.remove();
+    const currentUser = opsStore.getCurrentUser();
+    if (!currentUser) return;
+    const state = opsStore.getState();
+    const allowedTabs = this.getAllowedTabsForRole(currentUser.role);
+
+    interface CmdItem {
+      group: string;
+      label: string;
+      hint: string;
+      iconName: Parameters<typeof icon>[0];
+      keywords: string;
+      run: () => void;
+    }
+
+    const items: CmdItem[] = [];
+
+    // Quick Actions
+    if (opsStore.canCurrentUser('MANAGE_INVOICES_PAYMENTS')) {
+      items.push({ group: 'Quick Actions', label: 'Create Tax Invoice', hint: 'Finance', iconName: 'invoices', keywords: 'invoice bill charge', run: () => this.showNewInvoiceModal() });
+      items.push({ group: 'Quick Actions', label: 'Record Cash Receipt / GRA WHT', hint: 'Payments', iconName: 'capital', keywords: 'payment receipt momo wht', run: () => this.showNewPaymentModal() });
+      items.push({ group: 'Quick Actions', label: 'Upload Quote, Invoice or Receipt', hint: 'Smart Upload', iconName: 'upload', keywords: 'upload pdf image receipt', run: () => this.showSmartUploadModal('invoice') });
+    }
+    if (opsStore.canCurrentUser('MANAGE_CUSTOMERS_QUOTES')) {
+      items.push({ group: 'Quick Actions', label: 'Register New Customer', hint: 'CRM', iconName: 'clients', keywords: 'customer client add new', run: () => this.showNewCustomerModal() });
+      items.push({ group: 'Quick Actions', label: 'Register Client Property', hint: 'Properties', iconName: 'building', keywords: 'property house apartment', run: () => this.showNewPropertyModal() });
+    }
+    if (opsStore.canCurrentUser('MANAGE_JOBS_ASSIGNMENTS')) {
+      items.push({ group: 'Quick Actions', label: 'Book Service Job', hint: 'Operations', iconName: 'jobs', keywords: 'job service book schedule', run: () => this.showNewJobModal() });
+    }
+    if (opsStore.canCurrentUser('MANAGE_ASSETS')) {
+      items.push({ group: 'Quick Actions', label: 'Register New Equipment / Asset', hint: 'Capex', iconName: 'equipment', keywords: 'equipment asset tool machine', run: () => this.showNewAssetModal() });
+    }
+    if (opsStore.canCurrentUser('RECORD_EXPENSE')) {
+      items.push({ group: 'Quick Actions', label: 'Record Operating / Direct Expense', hint: 'Expenses', iconName: 'expenses', keywords: 'expense spend voucher', run: () => this.showNewExpenseModal() });
+    }
+    if (opsStore.canCurrentUser('UPDATE_SETTINGS')) {
+      items.push({ group: 'Quick Actions', label: 'Open Company & Fiscal Settings', hint: 'Settings', iconName: 'settings', keywords: 'settings tin bank tax reserve', run: () => this.showCompanySettingsModal() });
+    }
+    items.push({
+      group: 'Quick Actions',
+      label: this.darkMode ? 'Switch to Warm Ivory Light Mode' : 'Switch to Heritage Forest Dark Mode',
+      hint: 'Theme',
+      iconName: this.darkMode ? 'sun' : 'moon',
+      keywords: 'theme dark light mode appearance',
+      run: () => {
+        this.darkMode = !this.darkMode;
+        document.documentElement.dataset.theme = this.darkMode ? 'dark' : 'light';
+        window.localStorage?.setItem('civitas_mos_theme', this.darkMode ? 'dark' : 'light');
+        this.render();
+      }
+    });
+
+    // Navigation Tabs
+    const tabMap: Array<{ tab: ActiveTab; label: string; iconName: Parameters<typeof icon>[0] }> = [
+      { tab: 'dashboard', label: 'Executive Overview', iconName: 'overview' },
+      { tab: 'sales', label: 'Clients & Quotes', iconName: 'clients' },
+      { tab: 'operations', label: 'Jobs & Property Watch', iconName: 'jobs' },
+      { tab: 'contractors', label: 'Field Workforce', iconName: 'workforce' },
+      { tab: 'financial', label: '12-Month Financial Reports', iconName: 'finance' },
+      { tab: 'receivables', label: 'Invoices & Receipts', iconName: 'invoices' },
+      { tab: 'expenses', label: 'Expenses Register', iconName: 'expenses' },
+      { tab: 'assets', label: 'Equipment & Assets', iconName: 'equipment' },
+      { tab: 'grant', label: 'Capital, Grants & Loans', iconName: 'capital' },
+      { tab: 'print', label: 'Print & PDF Suite', iconName: 'documents' },
+      { tab: 'governance', label: 'Risk & Compliance', iconName: 'shield' },
+      { tab: 'users', label: 'Team & Approvals', iconName: 'team' }
+    ];
+    tabMap.filter(t => allowedTabs.includes(t.tab)).forEach(t => {
+      items.push({
+        group: 'Go To Workspace',
+        label: t.label,
+        hint: 'Tab',
+        iconName: t.iconName,
+        keywords: t.label.toLowerCase(),
+        run: () => this.setTab(t.tab)
+      });
+    });
+
+    // Live Clients & Invoices
+    state.customers.slice(0, 12).forEach(c => {
+      items.push({
+        group: 'Clients (360° Profile)',
+        label: `${c.customerName} (${c.customerId})`,
+        hint: c.area,
+        iconName: 'clients',
+        keywords: `${c.customerName} ${c.customerId} ${c.phone} ${c.area}`.toLowerCase(),
+        run: () => this.showCustomerDrawer(c.customerId)
+      });
+    });
+    state.invoices.slice(0, 10).forEach(i => {
+      items.push({
+        group: 'Invoices (Print PDF)',
+        label: `${i.invoiceNo} · ${i.customerName || i.customerId}`,
+        hint: `${state.settings.currencySymbol}${roundMoney(i.amountBeforeTax).toFixed(2)}`,
+        iconName: 'invoices',
+        keywords: `${i.invoiceNo} ${i.customerName || ''} invoice`.toLowerCase(),
+        run: () => this.printInvoice(i.invoiceNo)
+      });
+    });
+
+    const wrap = document.createElement('div');
+    wrap.id = 'civCommandPalette';
+    wrap.className = 'cmdk-backdrop';
+    wrap.innerHTML = `
+      <div class="cmdk-modal" role="dialog" aria-label="Civitas Command Palette">
+        <div class="cmdk-input-bar">
+          <span style="color: #075545; display: inline-flex;">${icon('command', 16)}</span>
+          <input type="text" id="cmdkSearchInput" class="cmdk-input" placeholder="Type a command, tab, client name, or invoice number..." autocomplete="off" />
+          <span class="ops-search-kbd">ESC</span>
+        </div>
+        <div id="cmdkResultsBox" class="cmdk-results"></div>
+        <div class="cmdk-footer">
+          <span>Use <strong>&uarr; &darr;</strong> to navigate &middot; <strong>Enter</strong> to open</span>
+          <span>Civitas MOS Command</span>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+
+    const inputEl = document.getElementById('cmdkSearchInput') as HTMLInputElement;
+    const resultsBox = document.getElementById('cmdkResultsBox') as HTMLElement;
+    let activeIdx = 0;
+    let filtered: CmdItem[] = items.slice(0, 14);
+
+    const renderList = () => {
+      const q = inputEl.value.trim().toLowerCase();
+      filtered = q
+        ? items.filter(it => it.label.toLowerCase().includes(q) || it.keywords.includes(q) || it.group.toLowerCase().includes(q)).slice(0, 14)
+        : items.slice(0, 14);
+      if (activeIdx >= filtered.length) activeIdx = 0;
+
+      if (filtered.length === 0) {
+        resultsBox.innerHTML = `<div style="padding: 28px 16px; text-align: center; font-size: 12.5px; color: var(--text-muted);">No matching commands, clients, or invoices for "${this.escapeHtml(inputEl.value)}".</div>`;
+        return;
+      }
+
+      let lastGroup = '';
+      resultsBox.innerHTML = filtered.map((it, idx) => {
+        const groupHeader = it.group !== lastGroup ? `<div class="cmdk-group-title">${it.group}</div>` : '';
+        lastGroup = it.group;
+        return `
+          ${groupHeader}
+          <button type="button" class="cmdk-item ${idx === activeIdx ? 'active' : ''}" data-cmd-idx="${idx}">
+            <span style="display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600;">
+              ${icon(it.iconName, 14)}
+              <span>${this.escapeHtml(it.label)}</span>
+            </span>
+            <span style="font-size: 11px; color: var(--text-muted); font-weight: 600;">${this.escapeHtml(it.hint)}</span>
+          </button>
+        `;
+      }).join('');
+
+      resultsBox.querySelectorAll<HTMLButtonElement>('.cmdk-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-cmd-idx'));
+          const chosen = filtered[idx];
+          wrap.remove();
+          if (chosen) chosen.run();
+        });
+      });
+    };
+
+    wrap.addEventListener('click', (ev) => {
+      if (ev.target === wrap) wrap.remove();
+    });
+    inputEl.addEventListener('input', () => {
+      activeIdx = 0;
+      renderList();
+    });
+    inputEl.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        activeIdx = filtered.length > 0 ? (activeIdx + 1) % filtered.length : 0;
+        renderList();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        activeIdx = filtered.length > 0 ? (activeIdx - 1 + filtered.length) % filtered.length : 0;
+        renderList();
+      } else if (ev.key === 'Enter' && filtered[activeIdx]) {
+        ev.preventDefault();
+        const chosen = filtered[activeIdx];
+        wrap.remove();
+        chosen.run();
+      }
+    });
+
+    renderList();
+    inputEl.focus();
   }
 
   private showToast(title: string, message: string, type: 'success' | 'error' = 'success'): void {
@@ -7246,7 +7707,7 @@ An official PDF condition report is available upon request. Thank you for choosi
     toast.innerHTML = `
       <div>
         <div style="font-size: 12px; font-weight: 800; letter-spacing: 0.3px; margin-bottom: 2px; color: #fed7aa;">
-          ${type === 'error' ? '⚠️ ' : '✓ '}${this.escapeHtml(title)}
+          ${type === 'error' ? icon('alert', 14) : icon('check', 14)} ${this.escapeHtml(title)}
         </div>
         <div style="font-size: 11.5px; color: rgba(255,255,255,0.92); line-height: 1.4;">
           ${this.escapeHtml(message)}
