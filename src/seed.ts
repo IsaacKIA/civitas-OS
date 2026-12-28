@@ -19,8 +19,8 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   address: 'Accra & Tema, Greater Accra Region, Ghana',
   phone: '+233 (0) 20 952 7426',
   email: 'admin@civitasestate.com',
-  businessRegNumber: '',
-  tin: '',
+  businessRegNumber: 'BN360160425',
+  tin: 'P0024045357',
   bankDetails: 'Bank details to be confirmed.',
   mobileMoneyDetails: 'MTN Mobile Money: +233 (0) 20 952 7426 (Civitas Estate)',
   currencySymbol: 'GH₵',
@@ -102,8 +102,8 @@ export const DEFAULT_GRANT_BUDGET: GrantBudgetCategory[] = [
 ];
 
 export const DEFAULT_COMPLIANCE_PROMPTS: ComplianceItem[] = [
-  { itemId: 'CP0001', type: 'Compliance document', item: 'Business registration certificate (confirm number and legal form)', status: 'Pending', notes: 'Confirm whether this applies (not verified)' },
-  { itemId: 'CP0002', type: 'Compliance document', item: 'Tax registration certificate (TIN) on file', status: 'Pending', notes: 'Confirm whether this applies (not verified)' },
+  { itemId: 'CP0001', type: 'Compliance document', item: 'Business registration certificate (RGD Ghana)', responsible: 'Founder/CEO', referenceOrEvidence: 'BN360160425', status: 'Valid', notes: 'RGD Registration No. BN360160425 verified and on file.' },
+  { itemId: 'CP0002', type: 'Compliance document', item: 'Tax registration certificate (GRA TIN) on file', responsible: 'Founder/CEO', referenceOrEvidence: 'P0024045357', status: 'Valid', notes: 'GRA TIN P0024045357 verified and on file.' },
   { itemId: 'CP0003', type: 'Compliance document', item: 'Public liability or property damage insurance (confirm cover and quotation)', status: 'Pending', notes: 'Confirm whether this applies (not verified)' },
   { itemId: 'CP0004', type: 'Compliance document', item: 'Cover for field professionals\' injuries (confirm what applies)', status: 'Pending', notes: 'Confirm whether this applies (not verified)' },
   { itemId: 'CP0005', type: 'Compliance document', item: 'Local authority or sector permits (confirm which, if any, apply)', status: 'Pending', notes: 'Confirm whether this applies (not verified)' },

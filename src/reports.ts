@@ -17,6 +17,15 @@ import type {
 import type { MonthManagementAccount } from './management-accounts.ts';
 import { roundMoney } from './calculations.ts';
 
+function renderStatutoryMetaLine(settings: SystemSettings): string {
+  const parts = [
+    settings.businessRegNumber ? `Reg. No: ${settings.businessRegNumber}` : '',
+    settings.tin ? `TIN: ${settings.tin}` : ''
+  ].filter(Boolean);
+  if (parts.length === 0) return '';
+  return `<p style="font-size: 11.5px; color: #475569; font-weight: 600; margin: 2px 0 0 0;">${parts.join(' &nbsp;|&nbsp; ')}</p>`;
+}
+
 export function renderPrintQuoteHtml(
   quote: Quote,
   lines: QuoteLine[],
@@ -48,6 +57,7 @@ export function renderPrintQuoteHtml(
           <p style="font-size: 13px; color: #E4693F; font-weight: 600; margin: 0 0 12px 0;">${settings.tagline}</p>
           <p style="font-size: 12px; color: #64748b; margin: 0;">${settings.address}</p>
           <p style="font-size: 12px; color: #64748b; margin: 0;">Phone / WhatsApp: ${settings.phone} | Email: ${settings.email}</p>
+          ${renderStatutoryMetaLine(settings)}
         </div>
         <div style="text-align: right;">
           <span style="display: inline-block; background: #FAF8F4; border: 1px solid #cbd5e1; color: #075545; font-size: 14px; font-weight: 700; padding: 6px 16px; border-radius: 4px; text-transform: uppercase; letter-spacing: 1px;">QUOTATION</span>
@@ -166,7 +176,7 @@ export function renderPrintInvoiceHtml(
           <p style="font-size: 13px; color: #E4693F; font-weight: 600; margin: 0 0 12px 0;">${settings.tagline}</p>
           <p style="font-size: 12px; color: #64748b; margin: 0;">${settings.address}</p>
           <p style="font-size: 12px; color: #64748b; margin: 0;">Phone: ${settings.phone} | Email: ${settings.email}</p>
-          ${settings.tin ? `<p style="font-size: 12px; color: #64748b; margin: 0;">TIN: ${settings.tin}</p>` : ''}
+          ${renderStatutoryMetaLine(settings)}
         </div>
         <div style="text-align: right;">
           <span style="display: inline-block; background: #075545; color: #ffffff; font-size: 14px; font-weight: 700; padding: 6px 16px; border-radius: 4px; text-transform: uppercase; letter-spacing: 1px;">TAX INVOICE</span>
@@ -277,6 +287,7 @@ export function renderPrintReceiptHtml(
           <p style="font-size: 13px; color: #E4693F; font-weight: 600; margin: 0 0 12px 0;">${settings.tagline}</p>
           <p style="font-size: 12px; color: #64748b; margin: 0;">${settings.address}</p>
           <p style="font-size: 12px; color: #64748b; margin: 0;">Phone: ${settings.phone} | Email: ${settings.email}</p>
+          ${renderStatutoryMetaLine(settings)}
         </div>
         <div style="text-align: right;">
           <span style="display: inline-block; background: #15803d; color: #ffffff; font-size: 14px; font-weight: 700; padding: 6px 16px; border-radius: 4px; text-transform: uppercase; letter-spacing: 1px;">OFFICIAL RECEIPT</span>
@@ -374,6 +385,7 @@ export function renderPrintInspectionHtml(
           <h1 style="font-size: 22px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">Civitas Property Watch</h1>
           <p style="font-size: 13px; color: #E4693F; font-weight: 600; margin: 0 0 12px 0;">Scheduled Visual Inspection & Condition Report</p>
           <p style="font-size: 12px; color: #64748b; margin: 0;">${settings.companyName} | ${settings.phone}</p>
+          ${renderStatutoryMetaLine(settings)}
         </div>
         <div style="text-align: right;">
           <span style="display: inline-block; background: #FAF8F4; border: 1px solid #cbd5e1; color: #075545; font-size: 13px; font-weight: 700; padding: 6px 14px; border-radius: 4px;">REPORT ${inspection.inspectionId}</span>
@@ -475,6 +487,7 @@ export function renderPrintMonthlyReportHtml(
         <div>
           <h1 style="font-size: 22px; font-weight: 800; color: #075545; margin: 0 0 4px 0;">${settings.companyName}</h1>
           <p style="font-size: 13px; color: #E4693F; font-weight: 600; margin: 0;">Monthly Management Performance Report</p>
+          ${renderStatutoryMetaLine(settings)}
         </div>
         <div style="text-align: right;">
           <p style="font-size: 16px; font-weight: 800; color: #1e293b; margin: 0;">Period: ${monthAccount.monthLabel} ${year}</p>

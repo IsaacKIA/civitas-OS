@@ -363,6 +363,17 @@ export class OpsStore {
     this.sessionExpiresAt = timestampMs;
   }
 
+  private mergeSettingsWithDefaults(incoming?: Partial<SystemSettings>): SystemSettings {
+    const merged: SystemSettings = { ...DEFAULT_SETTINGS, ...(incoming || {}) };
+    if (!merged.businessRegNumber || !merged.businessRegNumber.trim()) {
+      merged.businessRegNumber = DEFAULT_SETTINGS.businessRegNumber;
+    }
+    if (!merged.tin || !merged.tin.trim()) {
+      merged.tin = DEFAULT_SETTINGS.tin;
+    }
+    return merged;
+  }
+
   private loadInitialState(): OpsDatabaseState {
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
@@ -375,7 +386,7 @@ export class OpsStore {
             users: sanitizeUsersCredentials(
               Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : [...DEFAULT_USERS]
             ),
-            settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) }
+            settings: this.mergeSettingsWithDefaults(parsed.settings)
           };
         }
         // Migrate operational records from legacy storage while resetting pre-seeded staff users to Founder-only
@@ -386,7 +397,7 @@ export class OpsStore {
             ...this.getEmptyState(),
             ...parsed,
             users: sanitizeUsersCredentials([...DEFAULT_USERS]),
-            settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) }
+            settings: this.mergeSettingsWithDefaults(parsed.settings)
           };
           window.localStorage.setItem(STORAGE_KEY_PROD, JSON.stringify(migrated));
           return migrated;
@@ -451,7 +462,7 @@ export class OpsStore {
                   ? snapshot.state.users
                   : [...DEFAULT_USERS]
               ),
-              settings: { ...DEFAULT_SETTINGS, ...(snapshot.state.settings || {}) }
+              settings: this.mergeSettingsWithDefaults(snapshot.state.settings)
             };
             this.cloudSync = {
               ...this.cloudSync,
@@ -601,7 +612,7 @@ export class OpsStore {
                 ? snap.state.users
                 : [...DEFAULT_USERS]
             ),
-            settings: { ...DEFAULT_SETTINGS, ...(snap.state.settings || {}) }
+            settings: this.mergeSettingsWithDefaults(snap.state.settings)
           };
           this.recalculateAll();
           if (typeof window !== 'undefined' && window.localStorage) {
