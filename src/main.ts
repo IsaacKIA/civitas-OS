@@ -117,10 +117,13 @@ class OpsApp {
             searchEl.focus();
           }
         } else if (ev.key === 'Escape') {
+          const dialogCancel = document.getElementById('btnCivDialogCancel') as HTMLButtonElement | null;
           const cmdk = document.getElementById('civCommandPalette');
           const drawer = document.getElementById('civCustomerDrawer');
           const modal = document.getElementById('opsModal');
-          if (cmdk) {
+          if (dialogCancel) {
+            dialogCancel.click();
+          } else if (cmdk) {
             cmdk.remove();
           } else if (drawer) {
             drawer.remove();
@@ -348,7 +351,7 @@ class OpsApp {
 
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
               ${opsStore.isDemoMode() ? `
-                <div style="display: flex; align-items: center; gap: 6px; background: #fffbeb; border: 1px solid #fde68a; padding: 4px 10px; border-radius: 999px;">
+                <div style="display: flex; align-items: center; gap: 6px; background: var(--civ-surface-amber); border: 1px solid var(--civ-border-amber); padding: 4px 10px; border-radius: 999px;">
                   <span style="font-size: 10px; font-weight: 700; color: #92400e;">Demo Mode</span>
                   ${users.filter(u => u.status === 'Active').length > 1 ? `
                     <select id="selectQuickSwitchUser" style="border: none; background: transparent; font-size: 11px; font-weight: 700; color: #075545; cursor: pointer; outline: none;">
@@ -737,7 +740,7 @@ class OpsApp {
       }
       const res = await opsStore.requestPasswordReset(email);
       if (res.ok) {
-        alert(`Password reset link sent to ${email}. Check your inbox.`);
+        this.showToast('Password Reset Sent', `A reset link has been sent to ${email}. Check your inbox.`, 'success');
       } else {
         this.loginError = res.error || 'Could not send password reset email.';
         this.render();
@@ -1136,7 +1139,7 @@ class OpsApp {
 
       ${isCEO ? `
         <!-- 6. Founder System Data & Backup Utilities (Tucked out of main topbar) -->
-        <div class="ops-card" style="background: #f8fafc; border: 1px solid #e2e8f0;">
+        <div class="ops-card" style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle);">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
             <div>
               <h3 style="font-size: 14px; font-weight: 800; color: #043D33; margin: 0 0 2px 0;">System Data &amp; Backup Utilities</h3>
@@ -1703,10 +1706,10 @@ class OpsApp {
       const cells = mgmt.months.map(m => `<td style="text-align: right; ${isBold ? 'font-weight: 700;' : ''}">${currency}${roundMoney(getter(m)).toFixed(2)}</td>`).join('');
       const total = mgmt.months.reduce((s, m) => s + getter(m), 0);
       return `
-        <tr style="${isAccent ? 'background: #FAF8F4;' : ''}">
-          <td style="${isBold ? 'font-weight: 700; color: #075545;' : 'color: #334155;'}">${label}</td>
+        <tr style="${isAccent ? 'background: var(--civ-surface-warm);' : ''}">
+          <td style="${isBold ? 'font-weight: 700; color: var(--civ-brand-text);' : 'color: var(--civ-ink-secondary);'}">${label}</td>
           ${cells}
-          <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${roundMoney(total).toFixed(2)}</td>
+          <td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${roundMoney(total).toFixed(2)}</td>
         </tr>
       `;
     };
@@ -1714,23 +1717,23 @@ class OpsApp {
     return `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
         <div>
-          <h2 style="font-size: 18px; font-weight: 800; color: #075545; margin: 0;">12-Month Management Accounts (${state.settings.reportingYear})</h2>
+          <h2 style="font-size: 18px; font-weight: 800; color: var(--civ-brand-text); margin: 0;">12-Month Management Accounts (${state.settings.reportingYear})</h2>
           <p style="font-size: 12px; color: var(--text-muted); margin: 2px 0 0 0;">
             Reconciled from operational sub-ledgers (Invoices, Receipts, Assignments, Expenses, and Assets).
           </p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <div style="display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 12px; border-radius: 6px; font-size: 11px;">
-            <span style="font-weight: 700; color: #075545;">GRA Tax Configuration:</span>
+          <div style="display: flex; align-items: center; gap: 8px; background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-strong); padding: 6px 12px; border-radius: 6px; font-size: 11px;">
+            <span style="font-weight: 700; color: var(--civ-brand-text);">GRA Tax Configuration:</span>
             <span>Apply Tax: <strong>${state.settings.applyTax}</strong> (${Math.round((state.settings.taxRate || 0) * 100)}%)</span>
           </div>
-          <button id="btnExportMgmtCsv" class="btn-brand-outline" style="font-size: 12px; padding: 6px 12px; border-color: #075545; color: #075545; font-weight: 700;">
+          <button id="btnExportMgmtCsv" class="btn-brand-outline" style="font-size: 12px; padding: 6px 12px; font-weight: 700;">
             ${icon('download', 13)} Export 12-Month Accounts (CSV)
           </button>
         </div>
       </div>
 
-      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #075545; padding: 10px 14px; border-radius: 6px; margin-bottom: 18px; font-size: 11px; color: #334155;">
+      <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-strong); border-left: 4px solid #075545; padding: 10px 14px; border-radius: 6px; margin-bottom: 18px; font-size: 11px; color: var(--civ-ink-secondary);">
         <strong>Accounting Basis &amp; Scope Disclosure:</strong> Revenue is recognized on an accrual basis from issued Tax Invoices net of credit notes (Quotations are never recognized as revenue). Cash Flow is tracked strictly on a cash basis by payment date. These statements represent <em>Transaction-Reconciled Operational Management Accounts</em>; statutory year-end IFRS financial statements and GRA tax filings (VAT/NHIL/GETFund/Withholding Tax) should be reviewed by a Chartered Accountant (ICAG).
       </div>
 
@@ -1744,25 +1747,25 @@ class OpsApp {
             </tr>
           </thead>
           <tbody>
-            <tr style="background: #f1f5f9;"><td colspan="14" style="font-weight: 800; color: #075545;">REVENUE (Invoiced, before tax, net of credit notes)</td></tr>
+            <tr style="background: var(--civ-surface-tint);"><td colspan="14" style="font-weight: 800; color: var(--civ-brand-text);">REVENUE (Invoiced, before tax, net of credit notes)</td></tr>
             ${renderMetricRow('Civitas Fix', m => m.revCivitasFix)}
             ${renderMetricRow('Civitas Care', m => m.revCivitasCare)}
             ${renderMetricRow('Civitas Property Watch', m => m.revCivitasWatch)}
             ${renderMetricRow('Total Revenue', m => m.totalRevenue, true, true)}
 
-            <tr style="background: #f1f5f9;"><td colspan="14" style="font-weight: 800; color: #075545;">DIRECT COSTS</td></tr>
+            <tr style="background: var(--civ-surface-tint);"><td colspan="14" style="font-weight: 800; color: var(--civ-brand-text);">DIRECT COSTS</td></tr>
             ${renderMetricRow('Field labour (paid assignments)', m => m.directLabour)}
             ${renderMetricRow('Direct materials', m => m.directMaterials)}
             ${renderMetricRow('Direct transport', m => m.directTransport)}
             ${renderMetricRow('Total Direct Costs', m => m.totalDirectCosts, true, true)}
 
-            <tr style="background: #e2e8f0;">
-              <td style="font-weight: 800; color: #075545;">GROSS CONTRIBUTION</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: #075545;">${currency}${m.grossContribution.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${mgmt.yearTotal.grossContribution.toFixed(2)}</td>
+            <tr style="background: var(--civ-surface-tint);">
+              <td style="font-weight: 800; color: var(--civ-brand-text);">GROSS CONTRIBUTION</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${m.grossContribution.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${mgmt.yearTotal.grossContribution.toFixed(2)}</td>
             </tr>
 
-            <tr style="background: #f1f5f9;"><td colspan="14" style="font-weight: 800; color: #075545;">OPERATING EXPENSES (Opex)</td></tr>
+            <tr style="background: var(--civ-surface-tint);"><td colspan="14" style="font-weight: 800; color: var(--civ-brand-text);">OPERATING EXPENSES (Opex)</td></tr>
             ${renderMetricRow('Marketing & Acquisition', m => m.opexMarketing)}
             ${renderMetricRow('Workforce Training & Safety', m => m.opexTraining)}
             ${renderMetricRow('Regulatory Compliance', m => m.opexCompliance)}
@@ -1775,23 +1778,23 @@ class OpsApp {
             ${renderMetricRow('Other Operating Expenses', m => m.opexOther)}
             ${renderMetricRow('Total Operating Expenses', m => m.totalOpex, true, true)}
 
-            <tr style="background: #FAF8F4;">
-              <td style="font-weight: 700; color: #1e293b;">EBITDA</td>
+            <tr style="background: var(--civ-surface-warm);">
+              <td style="font-weight: 700; color: var(--civ-ink);">EBITDA</td>
               ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 700;">${currency}${m.ebitda.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${mgmt.yearTotal.ebitda.toFixed(2)}</td>
+              <td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${mgmt.yearTotal.ebitda.toFixed(2)}</td>
             </tr>
             ${renderMetricRow('Straight-line Depreciation', m => m.depreciation)}
-            <tr style="background: #e2e8f0;">
-              <td style="font-weight: 800; color: #1e293b;">OPERATING PROFIT / (LOSS)</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: ${m.operatingProfit >= 0 ? '#15803d' : '#b91c1c'};">${currency}${m.operatingProfit.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 800; color: ${mgmt.yearTotal.operatingProfit >= 0 ? '#15803d' : '#b91c1c'};">${currency}${mgmt.yearTotal.operatingProfit.toFixed(2)}</td>
+            <tr style="background: var(--civ-surface-tint);">
+              <td style="font-weight: 800; color: var(--civ-ink);">OPERATING PROFIT / (LOSS)</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: ${m.operatingProfit >= 0 ? '#15803d' : '#dc2626'};">${currency}${m.operatingProfit.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; font-weight: 800; color: ${mgmt.yearTotal.operatingProfit >= 0 ? '#15803d' : '#dc2626'};">${currency}${mgmt.yearTotal.operatingProfit.toFixed(2)}</td>
             </tr>
 
-            <tr style="background: #f1f5f9;"><td colspan="14" style="font-weight: 800; color: #075545;">CASH FLOW (By payment date — Operating &amp; Financing)</td></tr>
-            <tr style="background: #ffffff;">
-              <td style="color: #64748b;">Opening Cash Balance</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; color: #64748b;">${currency}${m.openingCash.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; color: #64748b;">-</td>
+            <tr style="background: var(--civ-surface-tint);"><td colspan="14" style="font-weight: 800; color: var(--civ-brand-text);">CASH FLOW (By payment date — Operating &amp; Financing)</td></tr>
+            <tr>
+              <td style="color: var(--civ-ink-muted);">Opening Cash Balance</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; color: var(--civ-ink-muted);">${currency}${m.openingCash.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; color: var(--civ-ink-muted);">-</td>
             </tr>
             ${renderMetricRow('Cash Received from Customers', m => m.cashReceivedCustomers)}
             ${renderMetricRow('Cash Paid: Expenses (Opex & Direct)', m => m.cashPaidOpexDirect)}
@@ -1803,46 +1806,46 @@ class OpsApp {
             ${renderMetricRow('Total Capital, Grants & Loans Received', m => m.fundingReceived, true, true)}
             ${renderMetricRow('Financing Out: Founder Drawings (Contra-Equity)', m => m.founderDrawingsOut)}
             ${renderMetricRow('Financing Out: Loan Principal Repayments', m => m.loanPrincipalRepaid)}
-            <tr style="background: #FAF8F4;">
+            <tr style="background: var(--civ-surface-warm);">
               <td style="font-weight: 700;">Net Cash Movement</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 700; color: ${m.netCashMovement >= 0 ? '#15803d' : '#b91c1c'};">${currency}${m.netCashMovement.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${mgmt.yearTotal.netCashMovement.toFixed(2)}</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 700; color: ${m.netCashMovement >= 0 ? '#15803d' : '#dc2626'};">${currency}${m.netCashMovement.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${mgmt.yearTotal.netCashMovement.toFixed(2)}</td>
             </tr>
-            <tr style="background: #e2e8f0;">
-              <td style="font-weight: 800; color: #075545;">CLOSING CASH BALANCE</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: #075545;">${currency}${m.closingCash.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${mgmt.yearTotal.closingCash.toFixed(2)}</td>
+            <tr style="background: var(--civ-surface-tint);">
+              <td style="font-weight: 800; color: var(--civ-brand-text);">CLOSING CASH BALANCE</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${m.closingCash.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${mgmt.yearTotal.closingCash.toFixed(2)}</td>
             </tr>
 
-            <tr style="background: #f1f5f9;"><td colspan="14" style="font-weight: 800; color: #075545;">BALANCE SHEET &amp; CAPITAL STRUCTURE (End of month)</td></tr>
-            <tr style="background: #ffffff;">
-              <td style="color: #64748b;">Receivables (Unpaid Invoices)</td>
+            <tr style="background: var(--civ-surface-tint);"><td colspan="14" style="font-weight: 800; color: var(--civ-brand-text);">BALANCE SHEET &amp; CAPITAL STRUCTURE (End of month)</td></tr>
+            <tr>
+              <td style="color: var(--civ-ink-muted);">Receivables (Unpaid Invoices)</td>
               ${mgmt.months.map(m => `<td style="text-align: right;">${currency}${m.receivables.toFixed(2)}</td>`).join('')}
               <td style="text-align: right; font-weight: 700;">${currency}${mgmt.yearTotal.receivables.toFixed(2)}</td>
             </tr>
-            <tr style="background: #ffffff;">
-              <td style="color: #64748b;">Payables (Unpaid Costs &amp; Labour)</td>
+            <tr>
+              <td style="color: var(--civ-ink-muted);">Payables (Unpaid Costs &amp; Labour)</td>
               ${mgmt.months.map(m => `<td style="text-align: right;">${currency}${m.payables.toFixed(2)}</td>`).join('')}
               <td style="text-align: right; font-weight: 700;">${currency}${mgmt.yearTotal.payables.toFixed(2)}</td>
             </tr>
-            <tr style="background: #FAF8F4;">
-              <td style="font-weight: 800; color: #075545;">WORKING CAPITAL</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: #075545;">${currency}${m.workingCapital.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${mgmt.yearTotal.workingCapital.toFixed(2)}</td>
+            <tr style="background: var(--civ-surface-warm);">
+              <td style="font-weight: 800; color: var(--civ-brand-text);">WORKING CAPITAL</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${m.workingCapital.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${mgmt.yearTotal.workingCapital.toFixed(2)}</td>
             </tr>
-            <tr style="background: #ffffff;">
-              <td style="color: #9a3412; font-weight: 600;">Loans Payable (Debt Liability)</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; color: #9a3412;">${currency}${m.loansPayable.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 700; color: #9a3412;">${currency}${mgmt.yearTotal.loansPayable.toFixed(2)}</td>
+            <tr>
+              <td style="color: #ea580c; font-weight: 600;">Loans Payable (Debt Liability)</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; color: #ea580c;">${currency}${m.loansPayable.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; font-weight: 700; color: #ea580c;">${currency}${mgmt.yearTotal.loansPayable.toFixed(2)}</td>
             </tr>
-            <tr style="background: #ffffff;">
-              <td style="color: #1e40af; font-weight: 600;">Ring-Fenced Grant Reserve</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; color: #1e40af;">${currency}${m.grantCapitalReserve.toFixed(2)}</td>`).join('')}
-              <td style="text-align: right; font-weight: 700; color: #1e40af;">${currency}${mgmt.yearTotal.grantCapitalReserve.toFixed(2)}</td>
+            <tr>
+              <td style="color: #3b82f6; font-weight: 600;">Ring-Fenced Grant Reserve</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; color: #3b82f6;">${currency}${m.grantCapitalReserve.toFixed(2)}</td>`).join('')}
+              <td style="text-align: right; font-weight: 700; color: #3b82f6;">${currency}${mgmt.yearTotal.grantCapitalReserve.toFixed(2)}</td>
             </tr>
-            <tr style="background: #e2e8f0;">
-              <td style="font-weight: 800; color: #075545;">NET FOUNDER EQUITY (Capital &minus; Drawings + Retained Profit)</td>
-              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: #075545;">${currency}${m.netFounderEquity.toFixed(2)}</td>`).join('')}
+            <tr style="background: var(--civ-surface-tint);">
+              <td style="font-weight: 800; color: var(--civ-brand-text);">NET FOUNDER EQUITY (Capital &minus; Drawings + Retained Profit)</td>
+              ${mgmt.months.map(m => `<td style="text-align: right; font-weight: 800; color: var(--civ-brand-text);">${currency}${m.netFounderEquity.toFixed(2)}</td>`).join('')}
               <td style="text-align: right; font-weight: 800; color: #075545;">${currency}${mgmt.yearTotal.netFounderEquity.toFixed(2)}</td>
             </tr>
           </tbody>
@@ -2759,7 +2762,7 @@ class OpsApp {
           </p>
         </div>
 
-        <div class="ops-card" style="background: #f0fdf4; border-color: #bbf7d0;">
+        <div class="ops-card" style="background: var(--civ-surface-green); border-color: var(--civ-border-green);">
           <p style="font-size: 11px; text-transform: uppercase; color: #075545; font-weight: 800; margin: 0 0 6px 0;">Unrestricted Withdrawable Cash</p>
           <h3 style="font-size: 22px; font-weight: 800; color: #15803d; margin: 0;">${currency}${cashSummary.maxWithdrawableCash.toFixed(2)}</h3>
           <p style="font-size: 11px; color: #166534; margin: 4px 0 0 0;">
@@ -2798,7 +2801,7 @@ class OpsApp {
       })()}
 
       <!-- Accounting Treatment Governance Banner -->
-      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #075545; padding: 12px 16px; border-radius: 8px; margin-bottom: 22px; font-size: 11.5px; color: #334155; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+      <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-strong); border-left: 4px solid #075545; padding: 12px 16px; border-radius: 8px; margin-bottom: 22px; font-size: 11.5px; color: var(--civ-ink-secondary); display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
         <div>
           <strong style="color: #075545;">1. Founder Capital &amp; Drawings:</strong><br/>
           Capital injections credit <em>Founder Equity</em> (never Revenue). Founder withdrawals debit <em>Founder Drawings (Contra-Equity)</em> (never Operating Expenses).
@@ -2934,7 +2937,7 @@ class OpsApp {
           <h3 style="font-size: 20px; font-weight: 800; color: #b91c1c; margin: 0;">&minus;${currency}${totalAccumDepr.toLocaleString('en-US', { minimumFractionDigits: 2 })}</h3>
           <p style="font-size: 11px; color: #64748b; margin: 4px 0 0 0;">Straight-line over useful life</p>
         </div>
-        <div class="ops-card" style="background: #f0fdf4; border-color: #bbf7d0;">
+        <div class="ops-card" style="background: var(--civ-surface-green); border-color: var(--civ-border-green);">
           <p style="font-size: 11px; text-transform: uppercase; color: #075545; font-weight: 700; margin: 0 0 4px 0;">Net Book Value (Balance Sheet)</p>
           <h3 style="font-size: 20px; font-weight: 800; color: #15803d; margin: 0;">${currency}${totalNBV.toLocaleString('en-US', { minimumFractionDigits: 2 })}</h3>
           <p style="font-size: 11px; color: #166534; margin: 4px 0 0 0;">Current carrying value of tools &amp; plant</p>
@@ -3411,7 +3414,7 @@ class OpsApp {
             </tr>
           </thead>
           <tbody>
-            ${rowsHtml || `<tr><td colspan="9" style="text-align: center; padding: 32px; color: #64748b;">No documents found in this view. Click <strong>"📤 Upload Quote / Invoice / Receipt"</strong> above to add or upload documents.</td></tr>`}
+            ${rowsHtml || this.renderEmptyStateRow(9, 'upload', 'No documents found in this view', 'Click "Upload Quote / Invoice / Receipt" above to archive or generate new documents.')}
           </tbody>
         </table>
       </div>
@@ -3455,24 +3458,34 @@ class OpsApp {
     });
 
     // Top action buttons
-    document.getElementById('btnPreloadDemo')?.addEventListener('click', () => {
-      if (confirm('Preload verified demonstration dataset with full transactions, jobs, and financial history?')) {
+    document.getElementById('btnPreloadDemo')?.addEventListener('click', async () => {
+      const ok = await this.showConfirmDialog({
+        title: 'Load Demonstration Dataset',
+        message: 'Preload the verified demonstration dataset with sample transactions, jobs, and financial history?',
+        confirmLabel: 'Load Demo Data'
+      });
+      if (ok) {
         opsStore.loadState(createDemoState());
-        alert('Demonstration dataset loaded and fully calculated!');
+        this.showToast('Demo Dataset Loaded', 'All operational registers and 52 financial controls have been recalculated.', 'success');
       }
     });
 
-    document.getElementById('btnResetClean')?.addEventListener('click', () => {
+    document.getElementById('btnResetClean')?.addEventListener('click', async () => {
       if (!opsStore.canCurrentUser('IMPORT_RESET_DATABASE')) {
         this.showToast('Access Denied', 'Only the Founder / CEO can reset the database.', 'error');
         return;
       }
-      const phrase = prompt(
-        '⚠️ DANGER: This will permanently wipe all operational transactions (customers, jobs, invoices, payments, expenses) and sync the empty state to Supabase Cloud. Your immutable Audit Trail is preserved.\n\nType RESET PRODUCTION exactly to confirm:'
-      );
+      const phrase = await this.showPromptDialog({
+        title: 'Reset Production Database',
+        message: 'This will permanently clear all operational transactions (customers, jobs, invoices, payments, expenses) and sync the empty state to Supabase Cloud. Your immutable Audit Trail is preserved.\n\nType RESET PRODUCTION exactly to confirm:',
+        placeholder: 'RESET PRODUCTION',
+        confirmLabel: 'Reset Database',
+        danger: true,
+        required: true
+      });
       if (phrase === 'RESET PRODUCTION') {
         opsStore.resetToEmpty();
-        this.showToast('Production Database Reset', 'All transactional registers cleared cleanly (audit trail preserved).');
+        this.showToast('Production Database Reset', 'All transactional registers cleared cleanly (audit trail preserved).', 'warning');
       } else if (phrase !== null) {
         this.showToast('Reset Cancelled', 'Confirmation phrase did not match RESET PRODUCTION.', 'error');
       }
@@ -3498,7 +3511,7 @@ class OpsApp {
       if (!file) return;
 
       const reader = new FileReader();
-      reader.onload = (event) => {
+      reader.onload = async (event) => {
         try {
           const content = event.target?.result as string;
           const parsed = JSON.parse(content);
@@ -3508,12 +3521,18 @@ class OpsApp {
           }
           const warnMsg = validation.warnings.length > 0 ? `\n\nWarnings:\n- ${validation.warnings.join('\n- ')}` : '';
           const summaryMsg = `Validated Backup Summary:\n• Customers: ${validation.summary.customerCount}\n• Jobs: ${validation.summary.jobCount}\n• Invoices: ${validation.summary.invoiceCount} (Net Revenue: GH₵${validation.summary.totalInvoicedNet.toFixed(2)})\n• Cash Receipts: GH₵${validation.summary.totalCashCollected.toFixed(2)}\n• Expenses: GH₵${validation.summary.totalExpenses.toFixed(2)}${warnMsg}\n\nRestore this backup now? (Existing audit history will be preserved.)`;
-          if (confirm(summaryMsg)) {
+          const confirmed = await this.showConfirmDialog({
+            title: 'Restore Validated Backup',
+            message: summaryMsg,
+            confirmLabel: 'Restore Backup',
+            danger: true
+          });
+          if (confirmed) {
             opsStore.loadState(parsed, opsStore.getActorLabel());
-            alert('Database successfully validated and restored from backup.');
+            this.showToast('Backup Restored', 'Database successfully validated and restored from JSON backup.', 'success');
           }
         } catch (err: any) {
-          alert('Failed to import backup:\n' + (err?.message || 'Invalid JSON file'));
+          this.showToast('Backup Import Failed', err?.message || 'Invalid JSON backup file.', 'error');
         } finally {
           if (inputImport) inputImport.value = '';
         }
@@ -3577,13 +3596,19 @@ class OpsApp {
       });
     });
     this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-resolve-incident').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-id');
         if (!id) return;
-        const notes = prompt(`Resolution notes for Incident ${id}:`, 'Investigated and resolved.');
+        const notes = await this.showPromptDialog({
+          title: `Resolve Incident ${id}`,
+          message: 'Enter resolution summary and corrective action taken:',
+          defaultValue: 'Investigated and resolved.',
+          confirmLabel: 'Mark Resolved',
+          required: true
+        });
         if (notes === null) return;
         opsStore.updateIncident(id, { status: 'Resolved', resolvedDate: formatYMD(new Date()), description: `${opsStore.getState().incidents.find(i => i.incidentId === id)?.description || ''} [Resolved: ${notes}]` });
-        this.showToast('Incident Resolved', `${id} marked Resolved.`);
+        this.showToast('Incident Resolved', `${id} marked Resolved.`, 'success');
       });
     });
     // Spotlight Command Palette trigger on topbar Ctrl+K button
@@ -3732,7 +3757,7 @@ class OpsApp {
           );
         }
       } catch (err: any) {
-        alert(err?.message || 'Could not run monthly retainer billing');
+        this.showToast('Retainer Billing Failed', err?.message || 'Could not run monthly retainer billing.', 'error');
       }
     });
 
@@ -3831,7 +3856,7 @@ class OpsApp {
         try {
           opsStore.loginAsUser(quickSwitchSelect.value);
         } catch (err: any) {
-          alert(err?.message || 'Role switch blocked.');
+          this.showToast('Role Switch Blocked', err?.message || 'Role switch blocked.', 'error');
         }
       }
     });
@@ -3844,7 +3869,7 @@ class OpsApp {
           try {
             opsStore.loginAsUser(userId);
           } catch (err: any) {
-            alert(err?.message || 'Role switch blocked.');
+            this.showToast('Role Switch Blocked', err?.message || 'Role switch blocked.', 'error');
           }
         }
       });
@@ -3859,40 +3884,56 @@ class OpsApp {
         const nextStatus = currentStatus === 'Active' ? 'Suspended' : 'Active';
         try {
           opsStore.updateUser(userId, { status: nextStatus as any });
+          this.showToast('User Status Updated', `Account ${userId} is now ${nextStatus}.`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to update user status.');
+          this.showToast('Update Failed', err?.message || 'Failed to update user status.', 'error');
         }
       });
     });
 
     document.querySelectorAll('.btn-reset-user-pin').forEach((el) => {
       const btn = el as HTMLElement;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const userId = btn.dataset.id;
         const userName = btn.dataset.name || userId;
         if (!userId) return;
-        const newPin = prompt(`Enter a new security PIN/passcode for ${userName} (${userId}):`);
+        const newPin = await this.showPromptDialog({
+          title: 'Reset Staff Passcode',
+          message: `Enter a new security PIN / passcode for ${userName} (${userId}):`,
+          placeholder: 'e.g. 4829',
+          confirmLabel: 'Update Passcode',
+          inputType: 'password',
+          required: true,
+          minLength: 4
+        });
         if (!newPin || !newPin.trim()) return;
         try {
           opsStore.updateUser(userId, { pinCode: newPin.trim(), failedLoginAttempts: 0, lockedUntil: undefined });
-          alert(`Security passcode updated for ${userName}.`);
+          this.showToast('Passcode Updated', `Security passcode updated and lockout cleared for ${userName}.`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to reset passcode.');
+          this.showToast('Reset Failed', err?.message || 'Failed to reset passcode.', 'error');
         }
       });
     });
 
     document.querySelectorAll('.btn-delete-user').forEach((el) => {
       const btn = el as HTMLElement;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const userId = btn.dataset.id;
         const userName = btn.dataset.name || userId;
         if (!userId) return;
-        if (confirm(`Delete staff user account "${userName}" (${userId})? This action will be recorded in the audit log.`)) {
+        const confirmed = await this.showConfirmDialog({
+          title: 'Delete Staff Account',
+          message: `Delete staff user account "${userName}" (${userId})? This action will be permanently recorded in the audit log.`,
+          confirmLabel: 'Delete Account',
+          danger: true
+        });
+        if (confirmed) {
           try {
             opsStore.deleteUser(userId);
+            this.showToast('Account Deleted', `Staff user "${userName}" has been removed.`, 'warning');
           } catch (err: any) {
-            alert(err?.message || 'Failed to delete user.');
+            this.showToast('Delete Failed', err?.message || 'Failed to delete user.', 'error');
           }
         }
       });
@@ -3905,8 +3946,9 @@ class OpsApp {
         if (expId) {
           try {
             opsStore.approveExpense(expId);
+            this.showToast('Expense Approved', `Expense ${expId} approved for payment.`, 'success');
           } catch (err: any) {
-            alert(err?.message || 'Failed to approve expense.');
+            this.showToast('Approval Blocked', err?.message || 'Failed to approve expense.', 'error');
           }
         }
       });
@@ -3914,44 +3956,68 @@ class OpsApp {
 
     document.querySelectorAll('.btn-reject-expense').forEach((el) => {
       const btn = el as HTMLElement;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const expId = btn.dataset.id;
         if (expId) {
-          const reason = prompt(`Enter reason for rejecting Expense ${expId}:`, 'Insufficient supporting documentation');
+          const reason = await this.showPromptDialog({
+            title: `Reject Expense ${expId}`,
+            message: 'Provide the documented reason for rejecting this expense claim:',
+            defaultValue: 'Insufficient supporting documentation',
+            confirmLabel: 'Reject Expense',
+            danger: true,
+            required: true
+          });
           if (!reason) return;
           try {
             opsStore.rejectExpense(expId, reason);
+            this.showToast('Expense Rejected', `Expense ${expId} rejected and logged.`, 'warning');
           } catch (err: any) {
-            alert(err?.message || 'Failed to reject expense.');
+            this.showToast('Rejection Failed', err?.message || 'Failed to reject expense.', 'error');
           }
         }
       });
     });
 
-    document.getElementById('btnLockClosePeriod')?.addEventListener('click', () => {
+    document.getElementById('btnLockClosePeriod')?.addEventListener('click', async () => {
       const monthSelect = document.getElementById('selectCloseMonth') as HTMLSelectElement | null;
       const monthVal = monthSelect?.value;
       if (!monthVal) return;
-      if (confirm(`Lock and close accounting period ${monthVal}? Once closed, transactions in ${monthVal} cannot be added or modified without an authorized reopen.`)) {
+      const confirmed = await this.showConfirmDialog({
+        title: `Close Accounting Period (${monthVal})`,
+        message: `Lock and close accounting period ${monthVal}? Once closed, transactions in ${monthVal} cannot be added or modified without an authorized reopen.`,
+        confirmLabel: 'Lock & Close Period',
+        danger: true
+      });
+      if (confirmed) {
         try {
           opsStore.closePeriod(monthVal, opsStore.getActorLabel());
+          this.showToast('Period Closed', `Accounting period ${monthVal} is now locked.`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to close accounting period.');
+          this.showToast('Close Period Failed', err?.message || 'Failed to close accounting period.', 'error');
         }
       }
     });
 
     document.querySelectorAll('.btn-reopen-period').forEach((el) => {
       const btn = el as HTMLElement;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const monthVal = btn.dataset.month;
         if (!monthVal) return;
-        const reason = prompt(`Enter documented business reason to reopen closed accounting period ${monthVal} (minimum 5 characters):`);
+        const reason = await this.showPromptDialog({
+          title: `Reopen Period (${monthVal})`,
+          message: `Enter a documented business reason to reopen closed accounting period ${monthVal} (minimum 5 characters):`,
+          placeholder: 'e.g. Post-close GRA adjustment entry',
+          confirmLabel: 'Reopen Period',
+          danger: true,
+          required: true,
+          minLength: 5
+        });
         if (!reason) return;
         try {
           opsStore.reopenPeriod(monthVal, reason);
+          this.showToast('Period Reopened', `${monthVal} reopened and audit trail updated.`, 'warning');
         } catch (err: any) {
-          alert(err?.message || 'Failed to reopen period.');
+          this.showToast('Reopen Failed', err?.message || 'Failed to reopen period.', 'error');
         }
       });
     });
@@ -3964,9 +4030,9 @@ class OpsApp {
         if (!enqId) return;
         try {
           const quote = opsStore.convertEnquiryToQuote(enqId);
-          alert(`Created Quotation ${quote.quoteId} from Enquiry ${enqId}.`);
+          this.showToast('Quotation Created', `Created Quotation ${quote.quoteId} from Enquiry ${enqId}.`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to convert enquiry to quotation.');
+          this.showToast('Conversion Failed', err?.message || 'Failed to convert enquiry to quotation.', 'error');
         }
       });
     });
@@ -3978,9 +4044,9 @@ class OpsApp {
         if (!quoteId) return;
         try {
           const job = opsStore.approveQuoteAndCreateJob(quoteId);
-          alert(`Approved Quotation ${quoteId} and scheduled Job ${job.jobId}.`);
+          this.showToast('Quote Approved & Job Booked', `Approved Quotation ${quoteId} and scheduled Job ${job.jobId}.`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to approve quote and schedule job.');
+          this.showToast('Approval Failed', err?.message || 'Failed to approve quote and schedule job.', 'error');
         }
       });
     });
@@ -3992,39 +4058,53 @@ class OpsApp {
         if (!jobId) return;
         try {
           const inv = opsStore.completeJobAndGenerateInvoice(jobId);
-          alert(`Marked Job ${jobId} complete and generated Tax Invoice ${inv.invoiceNo} for GH₵${inv.amountBeforeTax.toFixed(2)}.`);
+          this.showToast('Job Completed & Invoiced', `Marked Job ${jobId} complete and generated Tax Invoice ${inv.invoiceNo} for GH₵${inv.amountBeforeTax.toFixed(2)}.`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to complete job and generate invoice.');
+          this.showToast('Completion Failed', err?.message || 'Failed to complete job and generate invoice.', 'error');
         }
       });
     });
 
     document.querySelectorAll('.btn-pay-assignment').forEach((el) => {
       const btn = el as HTMLElement;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const asnId = btn.dataset.id;
         if (!asnId) return;
-        const ref = prompt(`Enter Mobile Money / Bank reference for paying Contractor Assignment ${asnId}:`, `MOMO-ASN-${asnId}`);
+        const ref = await this.showPromptDialog({
+          title: `Settle Contractor Assignment ${asnId}`,
+          message: 'Enter the Mobile Money or Bank payment reference:',
+          defaultValue: `MOMO-ASN-${asnId}`,
+          confirmLabel: 'Confirm Settlement',
+          required: true
+        });
         if (!ref) return;
         try {
           opsStore.payContractorAssignment(asnId, 'Mobile money', ref);
+          this.showToast('Contractor Paid', `Assignment ${asnId} settled (Ref: ${ref}).`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to settle contractor assignment.');
+          this.showToast('Settlement Failed', err?.message || 'Failed to settle contractor assignment.', 'error');
         }
       });
     });
 
     document.querySelectorAll('.btn-pay-expense').forEach((el) => {
       const btn = el as HTMLElement;
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const expId = btn.dataset.id;
         if (!expId) return;
-        const ref = prompt(`Enter payment reference for Expense ${expId}:`, `MOMO-EXP-${expId}`);
+        const ref = await this.showPromptDialog({
+          title: `Mark Expense ${expId} Paid`,
+          message: 'Enter the payment / transfer reference:',
+          defaultValue: `MOMO-EXP-${expId}`,
+          confirmLabel: 'Mark Paid',
+          required: true
+        });
         if (!ref) return;
         try {
           opsStore.markExpensePaid(expId, 'Mobile money', ref);
+          this.showToast('Expense Settled', `Expense ${expId} marked Paid (Ref: ${ref}).`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Failed to mark expense paid.');
+          this.showToast('Settlement Failed', err?.message || 'Failed to mark expense paid.', 'error');
         }
       });
     });
@@ -4072,32 +4152,38 @@ class OpsApp {
       });
     });
 
-    // WhatsApp quick actions
+    // WhatsApp quick actions (dynamically driven from Company Settings)
     this.mountEl.querySelectorAll<HTMLButtonElement>('.btn-whatsapp-quote').forEach(btn => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.id;
         if (!id) return;
         const state = opsStore.getState();
+        const s = state.settings;
         const quote = state.quotes.find(q => q.quoteId === id);
-        if (!quote) return alert('Quote not found');
+        if (!quote) { this.showToast('Not Found', 'Quotation could not be located.', 'error'); return; }
         const cust = state.customers.find(c => c.customerId === quote.customerId);
         const phone = cust?.phone || '';
-        if (!phone) return alert('Customer does not have a phone number registered.');
+        if (!phone) { this.showToast('Missing Phone Number', 'This customer does not have a phone number registered.', 'warning'); return; }
 
-        const message = 
-`*CIVITAS ESTATE & MAINTENANCE*
-_Smart Living. Sustainable Legacy._
-Accra & Tema, Ghana | +233 (0) 20 952 7426
+        const paymentLines = [
+          s.mobileMoneyDetails ? `📱 *Mobile Money:* ${s.mobileMoneyDetails}` : '',
+          s.bankDetails ? `🏦 *Bank Transfer:* ${s.bankDetails}` : ''
+        ].filter(Boolean).join('\n');
+
+        const message =
+`*${(s.companyName || 'Civitas Estate & Maintenance').toUpperCase()}*
+_${s.tagline || 'Smart Living. Sustainable Legacy.'}_
+${s.address || 'Accra & Tema, Ghana'} | ${s.phone || '+233 (0) 20 952 7426'}
 
 Hello *${cust?.customerName || quote.customerName}*,
 
-Here is your official service quotation from Civitas Estate & Maintenance:
+Here is your official service quotation from ${s.companyName || 'Civitas Estate & Maintenance'}:
 📄 *Quote No:* ${quote.quoteId}
 📅 *Date:* ${quote.quoteDate}
 💰 *Quoted Net Amount:* GH₵${roundMoney(quote.netOfDiscount || 0).toFixed(2)}
 
 *Payment Details:*
-📱 *MTN Mobile Money:* +233 (0) 20 952 7426 (Civitas Estate)
+${paymentLines || `📱 *Mobile Money:* ${s.phone}`}
 Reference: ${quote.quoteId}
 
 Please reply to this message to confirm and schedule your service!`;
@@ -4111,20 +4197,26 @@ Please reply to this message to confirm and schedule your service!`;
         const id = btn.dataset.id;
         if (!id) return;
         const state = opsStore.getState();
+        const s = state.settings;
         const inv = state.invoices.find(i => i.invoiceNo === id);
-        if (!inv) return alert('Invoice not found');
+        if (!inv) { this.showToast('Not Found', 'Invoice could not be located.', 'error'); return; }
         const cust = state.customers.find(c => c.customerId === inv.customerId);
         const phone = cust?.phone || '';
-        if (!phone) return alert('Customer does not have a phone number registered.');
+        if (!phone) { this.showToast('Missing Phone Number', 'This customer does not have a phone number registered.', 'warning'); return; }
 
-        const message = 
-`*CIVITAS ESTATE & MAINTENANCE*
-_Smart Living. Sustainable Legacy._
-Accra & Tema, Ghana | +233 (0) 20 952 7426
+        const paymentLines = [
+          s.mobileMoneyDetails ? `📱 *Mobile Money:* ${s.mobileMoneyDetails}` : '',
+          s.bankDetails ? `🏦 *Bank Transfer:* ${s.bankDetails}` : ''
+        ].filter(Boolean).join('\n');
+
+        const message =
+`*${(s.companyName || 'Civitas Estate & Maintenance').toUpperCase()}*
+_${s.tagline || 'Smart Living. Sustainable Legacy.'}_
+${s.address || 'Accra & Tema, Ghana'} | ${s.phone || '+233 (0) 20 952 7426'}
 
 Hello *${cust?.customerName || inv.customerName}*,
 
-Here is your tax invoice from Civitas Estate & Maintenance:
+Here is your tax invoice from ${s.companyName || 'Civitas Estate & Maintenance'}:
 📄 *Invoice No:* ${inv.invoiceNo}
 📅 *Date:* ${inv.invoiceDate}
 ⏰ *Due Date:* ${inv.dueDate}
@@ -4132,7 +4224,7 @@ Here is your tax invoice from Civitas Estate & Maintenance:
 ⚖️ *Outstanding Balance:* GH₵${roundMoney(inv.balance || 0).toFixed(2)}
 
 *Payment Details:*
-📱 *MTN Mobile Money:* +233 (0) 20 952 7426 (Civitas Estate)
+${paymentLines || `📱 *Mobile Money:* ${s.phone}`}
 Reference: ${inv.invoiceNo}
 
 Kindly share your payment confirmation or transaction ID once transferred. Thank you!`;
@@ -4146,16 +4238,17 @@ Kindly share your payment confirmation or transaction ID once transferred. Thank
         const id = btn.dataset.id;
         if (!id) return;
         const state = opsStore.getState();
+        const s = state.settings;
         const assign = state.assignments.find(a => a.assignmentId === id);
-        if (!assign) return alert('Assignment not found');
+        if (!assign) { this.showToast('Not Found', 'Contractor assignment could not be located.', 'error'); return; }
         const contractor = state.contractors.find(c => c.contractorId === assign.contractorId);
         const phone = contractor?.phone || '';
-        if (!phone) return alert('Contractor does not have a phone number registered.');
+        if (!phone) { this.showToast('Missing Phone Number', 'This contractor does not have a phone number registered.', 'warning'); return; }
         const job = state.jobs.find(j => j.jobId === assign.jobId);
         const prop = state.properties.find(p => p.propertyId === job?.propertyId);
 
-        const message = 
-`*CIVITAS ESTATE & MAINTENANCE - FIELD DISPATCH*
+        const message =
+`*${(s.companyName || 'Civitas Estate & Maintenance').toUpperCase()} - FIELD DISPATCH*
 Hello *${assign.contractorName}*, you have an assignment scheduled:
 
 🛠️ *Job ID:* ${assign.jobId}
@@ -4196,17 +4289,18 @@ Please confirm receipt, arrive on time with proper PPE & tools, and contact the 
         const id = btn.dataset.id;
         if (!id) return;
         const state = opsStore.getState();
+        const s = state.settings;
         const ins = state.inspections.find(i => i.inspectionId === id);
-        if (!ins) return alert('Inspection not found');
+        if (!ins) { this.showToast('Not Found', 'Inspection report could not be located.', 'error'); return; }
         const prop = state.properties.find(p => p.propertyId === ins.propertyId);
         const cust = state.customers.find(c => c.customerId === prop?.customerId);
         const phone = cust?.phone || '';
-        if (!phone) return alert('Customer does not have a phone number registered.');
+        if (!phone) { this.showToast('Missing Phone Number', 'This property owner does not have a phone number registered.', 'warning'); return; }
 
-        const message = 
-`*CIVITAS ESTATE & MAINTENANCE - PROPERTY WATCH*
-_Smart Living. Sustainable Legacy._
-Accra & Tema, Ghana | +233 (0) 20 952 7426
+        const message =
+`*${(s.companyName || 'Civitas Estate & Maintenance').toUpperCase()} - PROPERTY WATCH*
+_${s.tagline || 'Smart Living. Sustainable Legacy.'}_
+${s.address || 'Accra & Tema, Ghana'} | ${s.phone || '+233 (0) 20 952 7426'}
 
 Hello *${cust?.customerName || 'Property Owner'}*,
 
@@ -4226,7 +4320,7 @@ Your latest Property Watch walkthrough report has been completed:
 ${ins.photosFolderReference ? `📸 *Photos & Media Link:* ${ins.photosFolderReference}\n` : ''}
 ${ins.observations ? `📝 *Observations:* ${ins.observations}\n` : ''}
 ${ins.recommendations ? `💡 *Recommendations:* ${ins.recommendations}\n` : ''}
-An official PDF condition report is available upon request. Thank you for choosing Civitas Estate & Maintenance!`;
+An official PDF condition report is available upon request. Thank you for choosing ${s.companyName || 'Civitas Estate & Maintenance'}!`;
 
         window.open(formatGhanaWhatsAppLink(phone, message), '_blank');
       });
@@ -4239,7 +4333,7 @@ An official PDF condition report is available upon request. Thank you for choosi
   private printQuote(quoteId: string): void {
     const state = opsStore.getState();
     const q = state.quotes.find(item => item.quoteId === quoteId);
-    if (!q) return alert('Quote not found');
+    if (!q) { this.showToast('Not Found', 'Quotation could not be found.', 'error'); return; }
     const c = state.customers.find(item => item.customerId === q.customerId) || {
       customerId: q.customerId,
       customerName: q.customerName || 'Client',
@@ -4256,7 +4350,7 @@ An official PDF condition report is available upon request. Thank you for choosi
   private printInvoice(invoiceNo: string): void {
     const state = opsStore.getState();
     const inv = state.invoices.find(item => item.invoiceNo === invoiceNo);
-    if (!inv) return alert('Invoice not found');
+    if (!inv) { this.showToast('Not Found', 'Invoice could not be found.', 'error'); return; }
     const c: Customer = state.customers.find(item => item.customerId === inv.customerId) || {
       customerId: inv.customerId,
       customerName: inv.customerName || 'Client',
@@ -4289,7 +4383,7 @@ An official PDF condition report is available upon request. Thank you for choosi
   private printInspection(inspectionId: string): void {
     const state = opsStore.getState();
     const ins = state.inspections.find(item => item.inspectionId === inspectionId);
-    if (!ins) return alert('Inspection not found');
+    if (!ins) { this.showToast('Not Found', 'Inspection report could not be found.', 'error'); return; }
     const p = state.properties.find(item => item.propertyId === ins.propertyId);
     const c = p ? state.customers.find(item => item.customerId === p.customerId) : undefined;
 
@@ -4300,7 +4394,7 @@ An official PDF condition report is available upon request. Thank you for choosi
   private printReceipt(paymentId: string): void {
     const state = opsStore.getState();
     const pay = state.payments.find(item => item.paymentId === paymentId);
-    if (!pay) return alert('Payment receipt not found');
+    if (!pay) { this.showToast('Not Found', 'Payment receipt could not be found.', 'error'); return; }
     const inv = state.invoices.find(item => item.invoiceNo === pay.invoiceNo);
     const c: Customer = state.customers.find(item => item.customerId === (pay.customerId || inv?.customerId)) || {
       customerId: pay.customerId || 'C0001',
@@ -4393,7 +4487,7 @@ An official PDF condition report is available upon request. Thank you for choosi
 
   private printSelectedDocuments(): void {
     if (this.selectedPrintDocKeys.size === 0) {
-      alert('Please select at least one row to generate PDF.');
+      this.showToast('No Rows Selected', 'Select at least one document row before generating a batch PDF.', 'warning');
       return;
     }
     const pages: string[] = [];
@@ -4735,7 +4829,7 @@ An official PDF condition report is available upon request. Thank you for choosi
               </div>
               <div>
                 <label style="font-size: 12px; font-weight: 700; color: #475569;">Agreed Quoted Amount (GH₵)</label>
-                <input type="number" id="jobAmount" placeholder="Standard price or quote" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                <input type="number" id="jobAmount" min="0" step="0.01" placeholder="Standard price or quote" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px;">
               </div>
             </div>
             <div style="margin-bottom: 16px;">
@@ -4811,7 +4905,7 @@ An official PDF condition report is available upon request. Thank you for choosi
               </div>
               <div>
                 <label style="font-size: 12px; font-weight: 700; color: #475569;">Payment Terms (Days)</label>
-                <input type="number" id="invTerms" value="${state.settings.defaultPaymentTermsDays}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                <input type="number" id="invTerms" min="0" step="1" value="${state.settings.defaultPaymentTermsDays}" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px;">
               </div>
             </div>
             <div style="margin-bottom: 16px;">
@@ -4889,7 +4983,7 @@ An official PDF condition report is available upon request. Thank you for choosi
             </div>
 
             <!-- Ghana GRA Withholding Tax (WHT 7.5%) Section -->
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
               <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #0f172a; cursor: pointer;">
                 <input type="checkbox" id="payWhtToggle" style="width: 15px; height: 15px; accent-color: #075545;">
                 Corporate / Institutional Client Deducted 7.5% GRA Withholding Tax (WHT) at Source
@@ -4904,7 +4998,7 @@ An official PDF condition report is available upon request. Thank you for choosi
                   <input type="text" id="payWhtCert" placeholder="e.g. GRA-WHT-2026-0091" style="width: 100%; padding: 7px; border: 1px solid #cbd5e1; border-radius: 4px;">
                 </div>
               </div>
-              <div id="payWhtSummary" style="display: none; margin-top: 8px; font-size: 11.5px; color: #064e3b; background: #f0fdf4; border: 1px solid #bbf7d0; padding: 8px 10px; border-radius: 6px;">
+              <div id="payWhtSummary" style="display: none; margin-top: 8px; font-size: 11.5px; color: var(--civ-brand-text); background: var(--civ-surface-green); border: 1px solid var(--civ-border-green); padding: 8px 10px; border-radius: 6px;">
               </div>
             </div>
 
@@ -4982,7 +5076,7 @@ An official PDF condition report is available upon request. Thank you for choosi
               : `${nextId} of GH₵${grossAmt.toFixed(2)} recorded for ${p.invoiceNo}.`
           );
         } catch (err: any) {
-          alert(err?.message || 'Could not record payment');
+          this.showToast('Payment Failed', err?.message || 'Could not record payment.', 'error');
         }
       });
     });
@@ -5251,7 +5345,7 @@ An official PDF condition report is available upon request. Thank you for choosi
 
             <div style="margin-bottom: 12px;">
               <label style="font-size: 12px; font-weight: 700; color: #475569;">Upload Site Inspection Photos (Private Supabase Storage — Embedded in Client PDF)</label>
-              <input type="file" id="insPhotoFiles" accept="image/*" multiple style="width: 100%; padding: 8px; border: 1px dashed #075545; border-radius: 6px; background: #f0fdf4; box-sizing: border-box; font-size: 12px;">
+              <input type="file" id="insPhotoFiles" accept="image/*" multiple style="width: 100%; padding: 8px; border: 1px dashed #075545; border-radius: 6px; background: var(--civ-surface-green); box-sizing: border-box; font-size: 12px;">
               <div id="insPhotoStatus" style="font-size: 11px; color: #475569; margin-top: 4px;">Optional: Select 1–6 photos from phone or computer.</div>
             </div>
 
@@ -5418,7 +5512,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           this.currentTab = 'users';
           this.render();
         } catch (err: any) {
-          alert(err?.message || 'Failed to create user account.');
+          this.showToast('User Creation Failed', err?.message || 'Failed to create user account.', 'error');
         }
       });
     });
@@ -5930,19 +6024,19 @@ An official PDF condition report is available upon request. Thank you for choosi
             <span class="ops-badge badge-green">IFRS FOR SMEs</span>
           </div>
 
-          <div id="fundAccountingPreview" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 12px; color: #064e3b;">
+          <div id="fundAccountingPreview" style="background: var(--civ-surface-green); border: 1px solid var(--civ-border-green); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 12px; color: var(--civ-brand-text);">
           </div>
 
           <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; font-size: 11px;">
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 8px 10px;">
               <div style="color: #64748b; font-weight: 700;">UNRESTRICTED DRAWING LIMIT</div>
               <div style="font-size: 14px; font-weight: 800; color: #075545; margin-top: 2px;">GH₵${cashSummary.maxWithdrawableCash.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
             </div>
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 8px 10px;">
               <div style="color: #64748b; font-weight: 700;">RING-FENCED GRANT CASH</div>
               <div style="font-size: 14px; font-weight: 800; color: #1d4ed8; margin-top: 2px;">GH₵${cashSummary.unspentRestrictedGrantCash.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
             </div>
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 8px 10px;">
               <div style="color: #64748b; font-weight: 700;">OUTSTANDING LOANS PAYABLE</div>
               <div style="font-size: 14px; font-weight: 800; color: #b45309; margin-top: 2px;">GH₵${cashSummary.loansPayable.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
             </div>
@@ -6004,7 +6098,7 @@ An official PDF condition report is available upon request. Thank you for choosi
                 <label style="font-size: 12px; font-weight: 700; color: #334155; display: block; margin-bottom: 4px;">Purpose / Resolution Notes *</label>
                 <input type="text" id="fundPurpose" required placeholder="e.g. Additional founder working capital injection" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
               </div>
-              <div id="fundInterestRow" style="display: none; grid-column: span 2; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 12px;">
+              <div id="fundInterestRow" style="display: none; grid-column: span 2; background: var(--civ-surface-amber); border: 1px solid var(--civ-border-amber); border-radius: 8px; padding: 10px 12px;">
                 <label style="font-size: 12px; font-weight: 700; color: #92400e; display: block; margin-bottom: 4px;">Optional: Concurrent Loan Interest / Finance Charge Component (GH₵)</label>
                 <input type="number" id="fundInterestAmt" min="0" step="0.01" value="0.00" placeholder="e.g. 450.00 (Booked automatically to P&L Operating Expenses)" style="width: 100%; padding: 7px 10px; border: 1px solid #fcd34d; border-radius: 6px;">
                 <div style="font-size: 11px; color: #b45309; margin-top: 4px;">If your bank installment includes both Principal and Interest, enter the Principal above and the Interest here—the system splits them automatically into Balance Sheet Debt Reduction + P&amp;L Finance Expense.</div>
@@ -6096,7 +6190,7 @@ An official PDF condition report is available upon request. Thank you for choosi
               : `${line.fundingId} (${line.source}) of GH₵${amt.toLocaleString('en-US', { minimumFractionDigits: 2 })} posted & reconciled.`
           );
         } catch (err: any) {
-          alert(err?.message || 'Could not post financing transaction');
+          this.showToast('Financing Entry Failed', err?.message || 'Could not post financing transaction.', 'error');
         }
       });
     });
@@ -6157,15 +6251,15 @@ An official PDF condition report is available upon request. Thank you for choosi
               </div>
               <div>
                 <label style="font-size: 11px; font-weight: 700; color: #334155;">Opening Cash Balance (GH₵)</label>
-                <input type="number" id="setOpenCash" step="0.01" value="${s.openingCashBalance}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                <input type="number" id="setOpenCash" min="0" step="0.01" value="${s.openingCashBalance}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
               </div>
               <div>
                 <label style="font-size: 11px; font-weight: 700; color: #334155;">Minimum Cash Reserve (GH₵ — Protected from Drawings)</label>
-                <input type="number" id="setMinCash" step="0.01" value="${s.minimumCashReserve}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                <input type="number" id="setMinCash" min="0" step="0.01" value="${s.minimumCashReserve}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
               </div>
               <div>
                 <label style="font-size: 11px; font-weight: 700; color: #334155;">CEO Expense Approval Threshold (GH₵)</label>
-                <input type="number" id="setSpendLimit" step="1" value="${s.spendingApprovalThreshold}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                <input type="number" id="setSpendLimit" min="0" step="1" value="${s.spendingApprovalThreshold}" style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
               </div>
               <div>
                 <label style="font-size: 11px; font-weight: 700; color: #334155;">Default Invoice Terms (Days)</label>
@@ -6219,7 +6313,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           this.closeModal();
           this.showToast('Company Settings Updated', 'Profile, bank details, TIN, and fiscal thresholds saved & reconciled.');
         } catch (err: any) {
-          alert(err?.message || 'Failed to update settings');
+          this.showToast('Settings Error', err?.message || 'Failed to update settings.', 'error');
         }
       });
     });
@@ -6288,7 +6382,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           this.closeModal();
           this.showToast('Invoice Updated', `${invoiceNo} updated and logged to immutable audit trail.`);
         } catch (err: any) {
-          alert(err?.message || 'Failed to update invoice');
+          this.showToast('Invoice Update Failed', err?.message || 'Failed to update invoice.', 'error');
         }
       });
 
@@ -6299,21 +6393,29 @@ An official PDF condition report is available upon request. Thank you for choosi
           const reason = (document.getElementById('cnReason') as HTMLInputElement).value.trim();
           opsStore.issueInvoiceCreditNote(invoiceNo, amt, reason);
           this.closeModal();
-          this.showToast('Credit Note Issued', `GH₵${amt.toFixed(2)} credited against ${invoiceNo}.`);
+          this.showToast('Credit Note Issued', `GH₵${amt.toFixed(2)} credited against ${invoiceNo}.`, 'success');
         } catch (err: any) {
-          alert(err?.message || 'Could not issue credit note');
+          this.showToast('Credit Note Failed', err?.message || 'Could not issue credit note.', 'error');
         }
       });
 
-      document.getElementById('btnVoidInvoiceAction')?.addEventListener('click', () => {
-        const reason = prompt(`Enter documented reason to VOID / CANCEL Invoice ${invoiceNo}:`);
+      document.getElementById('btnVoidInvoiceAction')?.addEventListener('click', async () => {
+        const reason = await this.showPromptDialog({
+          title: `Void / Cancel Invoice ${invoiceNo}`,
+          message: 'Enter the documented business reason for voiding this unpaid invoice:',
+          placeholder: 'e.g. Duplicate billing or client cancelled before dispatch',
+          confirmLabel: 'Void Invoice',
+          danger: true,
+          required: true,
+          minLength: 4
+        });
         if (!reason) return;
         try {
           opsStore.cancelInvoice(invoiceNo, reason);
           this.closeModal();
-          this.showToast('Invoice Voided', `${invoiceNo} marked Cancelled and logged to audit trail.`);
+          this.showToast('Invoice Voided', `${invoiceNo} marked Cancelled and logged to audit trail.`, 'warning');
         } catch (err: any) {
-          alert(err?.message || 'Could not cancel invoice');
+          this.showToast('Cancel Failed', err?.message || 'Could not cancel invoice.', 'error');
         }
       });
     });
@@ -6375,7 +6477,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           this.closeModal();
           this.showToast('Customer Updated', `${customerId} profile changes saved.`);
         } catch (err: any) {
-          alert(err?.message || 'Failed to update customer');
+          this.showToast('Customer Update Failed', err?.message || 'Failed to update customer.', 'error');
         }
       });
     });
@@ -6399,7 +6501,7 @@ An official PDF condition report is available upon request. Thank you for choosi
             <span class="ops-badge badge-ok">CAPEX ASSET</span>
           </div>
 
-          <div id="assetDeprPreview" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #064e3b;">
+          <div id="assetDeprPreview" style="background: var(--civ-surface-green); border: 1px solid var(--civ-border-green); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: var(--civ-brand-text);">
             Enter purchase cost and useful life to preview monthly straight-line depreciation.
           </div>
 
@@ -6471,7 +6573,7 @@ An official PDF condition report is available upon request. Thank you for choosi
               </div>
             </div>
 
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px;">
               <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #0f172a; cursor: pointer;">
                 <input type="checkbox" id="chkAssetAutoCapex" checked style="width: 15px; height: 15px; accent-color: #075545;">
                 Automatically post linked Capital Expenditure (Capex) voucher to Expenses Register
@@ -6551,7 +6653,7 @@ An official PDF condition report is available upon request. Thank you for choosi
             `${res.asset.assetId} (${res.asset.description}) added${res.expenseId ? ` & linked to Capex ${res.expenseId}` : ''}.`
           );
         } catch (err: any) {
-          alert(err?.message || 'Could not register equipment asset');
+          this.showToast('Asset Registration Failed', err?.message || 'Could not register equipment asset.', 'error');
         }
       });
     });
@@ -6794,7 +6896,7 @@ An official PDF condition report is available upon request. Thank you for choosi
           this.closeModal();
           this.showToast('Professional Registered', `${c.contractorId} (${c.contractorName} · ${c.trade}) added to Field Workforce.`);
         } catch (err: any) {
-          alert(err?.message || 'Could not add field professional');
+          this.showToast('Onboarding Failed', err?.message || 'Could not add field professional.', 'error');
         }
       });
     });
@@ -7235,19 +7337,19 @@ An official PDF condition report is available upon request. Thank you for choosi
           </div>
 
           <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; font-size: 12px;">
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Authenticated Session</div>
               <div style="font-weight: 700; color: #075545; margin-top: 3px; display: inline-flex; align-items: center; gap: 5px;">${cs.authEmail ? `${icon('lock', 13)} ${this.escapeHtml(cs.authEmail)}` : `${icon('alert', 13)} Not Signed Into Cloud Auth`}</div>
             </div>
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Workspace &amp; Private Portal</div>
               <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">${this.escapeHtml(cs.workspaceId)} &bull; mos.civitasestate.com</div>
             </div>
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Cloud Version &amp; Realtime</div>
               <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">v${cs.cloudVersion} &bull; <span style="color: ${cs.realtimeConnected ? '#15803d' : '#64748b'};">${cs.realtimeConnected ? 'Realtime Connected' : 'Standby'}</span></div>
             </div>
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+            <div style="background: var(--civ-surface-subtle); border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 10px 12px;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Last Synced</div>
               <div style="font-weight: 700; color: #0f172a; margin-top: 3px;">${cs.lastSyncedAt ? cs.lastSyncedAt.replace('T', ' ').slice(0, 19) + ' UTC' : 'Not yet synced'}</div>
             </div>
@@ -7269,7 +7371,7 @@ An official PDF condition report is available upon request. Thank you for choosi
 
           <div style="margin-bottom: 14px;">
             <div style="font-size: 11px; font-weight: 800; color: #075545; text-transform: uppercase; margin-bottom: 6px;">Private Archived Documents (Signed 1-Hour Access Links)</div>
-            <div id="cloudDocsListBox" style="max-height: 150px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: #64748b; background: #ffffff;">
+            <div id="cloudDocsListBox" style="max-height: 150px; overflow-y: auto; border: 1px solid var(--civ-border-subtle); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: var(--civ-ink-muted); background: var(--civ-surface-subtle);">
               Loading private archived receipts &amp; invoices...
             </div>
           </div>
@@ -7307,10 +7409,17 @@ An official PDF condition report is available upon request. Thank you for choosi
           await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
           this.showToast(
             'Enterprise Lockdown SQL Copied',
-            'Paste into Supabase SQL Editor and click Run, then click "Sync Now".'
+            'Paste into Supabase SQL Editor and click Run, then click "Sync Now".',
+            'success'
           );
         } catch {
-          prompt('Copy this SQL and run it in Supabase SQL Editor:', SUPABASE_SETUP_SQL);
+          await this.showPromptDialog({
+            title: 'Copy Supabase Lockdown SQL',
+            message: 'Clipboard access was blocked by the browser. Copy the SQL below and run it in Supabase SQL Editor:',
+            defaultValue: SUPABASE_SETUP_SQL,
+            confirmLabel: 'Done',
+            multiline: true
+          });
         }
       });
 
@@ -7692,39 +7801,162 @@ An official PDF condition report is available upon request. Thank you for choosi
     inputEl.focus();
   }
 
-  private showToast(title: string, message: string, type: 'success' | 'error' = 'success'): void {
+  private showToast(
+    title: string,
+    message: string,
+    type: 'success' | 'error' | 'info' | 'warning' = 'success'
+  ): void {
     if (typeof document === 'undefined') return;
-    let container = document.getElementById('opsToastContainer');
+    let container = document.getElementById('civToastStack');
     if (!container) {
       container = document.createElement('div');
-      container.id = 'opsToastContainer';
-      container.className = 'ops-toast-container';
+      container.id = 'civToastStack';
+      container.className = 'civ-toast-stack';
+      container.setAttribute('aria-live', 'polite');
       document.body.appendChild(container);
     }
 
+    const iconName = type === 'error' ? 'alert' : type === 'warning' ? 'alert' : type === 'info' ? 'shield' : 'check';
     const toast = document.createElement('div');
-    toast.className = `ops-toast ${type === 'error' ? 'toast-error' : ''}`;
+    toast.className = `civ-toast civ-toast-${type}`;
     toast.innerHTML = `
-      <div>
-        <div style="font-size: 12px; font-weight: 800; letter-spacing: 0.3px; margin-bottom: 2px; color: #fed7aa;">
-          ${type === 'error' ? icon('alert', 14) : icon('check', 14)} ${this.escapeHtml(title)}
-        </div>
-        <div style="font-size: 11.5px; color: rgba(255,255,255,0.92); line-height: 1.4;">
-          ${this.escapeHtml(message)}
-        </div>
+      <span class="civ-toast-icon">${icon(iconName, 14)}</span>
+      <div class="civ-toast-body">
+        <div style="font-size: 12.5px; font-weight: 800; letter-spacing: 0.15px; margin-bottom: 2px;">${this.escapeHtml(title)}</div>
+        <div style="font-size: 12px; opacity: 0.92; font-weight: 500;">${this.escapeHtml(message)}</div>
       </div>
-      <button type="button" style="background: transparent; border: none; color: rgba(255,255,255,0.7); cursor: pointer; font-size: 14px; line-height: 1;">&times;</button>
+      <button type="button" class="civ-toast-close" aria-label="Dismiss notification">${icon('x', 14)}</button>
     `;
 
-    toast.querySelector('button')?.addEventListener('click', () => toast.remove());
-    container.appendChild(toast);
+    const dismiss = () => {
+      toast.classList.add('leaving');
+      setTimeout(() => toast.remove(), 220);
+    };
 
-    setTimeout(() => {
-      toast.style.opacity = '0';
-      toast.style.transform = 'translateY(8px)';
-      toast.style.transition = 'all 0.25s ease';
-      setTimeout(() => toast.remove(), 260);
-    }, 4500);
+    toast.querySelector('.civ-toast-close')?.addEventListener('click', dismiss);
+    container.appendChild(toast);
+    setTimeout(dismiss, type === 'error' ? 6000 : 4600);
+  }
+
+  private showConfirmDialog(opts: {
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    danger?: boolean;
+  }): Promise<boolean> {
+    return new Promise((resolve) => {
+      document.getElementById('civDialogBackdrop')?.remove();
+      const backdrop = document.createElement('div');
+      backdrop.id = 'civDialogBackdrop';
+      backdrop.className = 'civ-dialog-backdrop';
+      backdrop.innerHTML = `
+        <div class="civ-dialog-card" role="dialog" aria-modal="true" aria-labelledby="civDialogTitle">
+          <div class="civ-dialog-header">
+            <span class="civ-dialog-badge ${opts.danger ? 'danger' : ''}">${icon(opts.danger ? 'alert' : 'shield', 18)}</span>
+            <h3 id="civDialogTitle" class="civ-dialog-title">${this.escapeHtml(opts.title)}</h3>
+          </div>
+          <div class="civ-dialog-body">${this.escapeHtml(opts.message)}</div>
+          <div class="civ-dialog-actions">
+            <button type="button" id="btnCivDialogCancel" class="btn-brand-outline">${this.escapeHtml(opts.cancelLabel || 'Cancel')}</button>
+            <button type="button" id="btnCivDialogConfirm" class="${opts.danger ? 'btn-dialog-danger' : 'btn-brand-primary'}">${this.escapeHtml(opts.confirmLabel || 'Confirm')}</button>
+          </div>
+        </div>
+      `;
+
+      const close = (result: boolean) => {
+        backdrop.remove();
+        resolve(result);
+      };
+
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) close(false);
+      });
+      backdrop.querySelector('#btnCivDialogCancel')?.addEventListener('click', () => close(false));
+      backdrop.querySelector('#btnCivDialogConfirm')?.addEventListener('click', () => close(true));
+      document.body.appendChild(backdrop);
+      (backdrop.querySelector('#btnCivDialogConfirm') as HTMLButtonElement | null)?.focus();
+    });
+  }
+
+  private showPromptDialog(opts: {
+    title: string;
+    message: string;
+    defaultValue?: string;
+    placeholder?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    danger?: boolean;
+    multiline?: boolean;
+    required?: boolean;
+    minLength?: number;
+    inputType?: 'text' | 'password';
+  }): Promise<string | null> {
+    return new Promise((resolve) => {
+      document.getElementById('civDialogBackdrop')?.remove();
+      const backdrop = document.createElement('div');
+      backdrop.id = 'civDialogBackdrop';
+      backdrop.className = 'civ-dialog-backdrop';
+      const fieldHtml = opts.multiline
+        ? `<textarea id="civDialogInput" class="civ-dialog-input" rows="5" placeholder="${this.escapeHtml(opts.placeholder || '')}">${this.escapeHtml(opts.defaultValue || '')}</textarea>`
+        : `<input id="civDialogInput" type="${opts.inputType || 'text'}" class="civ-dialog-input" value="${this.escapeHtml(opts.defaultValue || '')}" placeholder="${this.escapeHtml(opts.placeholder || '')}" autocomplete="off">`;
+
+      backdrop.innerHTML = `
+        <div class="civ-dialog-card" role="dialog" aria-modal="true" aria-labelledby="civDialogTitle">
+          <div class="civ-dialog-header">
+            <span class="civ-dialog-badge ${opts.danger ? 'danger' : ''}">${icon(opts.danger ? 'alert' : 'edit', 18)}</span>
+            <h3 id="civDialogTitle" class="civ-dialog-title">${this.escapeHtml(opts.title)}</h3>
+          </div>
+          <form id="civDialogForm">
+            <div class="civ-dialog-body">
+              <div>${this.escapeHtml(opts.message)}</div>
+              ${fieldHtml}
+              <div id="civDialogErr" class="civ-dialog-error" style="display: none;"></div>
+            </div>
+            <div class="civ-dialog-actions">
+              <button type="button" id="btnCivDialogCancel" class="btn-brand-outline">${this.escapeHtml(opts.cancelLabel || 'Cancel')}</button>
+              <button type="submit" id="btnCivDialogConfirm" class="${opts.danger ? 'btn-dialog-danger' : 'btn-brand-primary'}">${this.escapeHtml(opts.confirmLabel || 'Submit')}</button>
+            </div>
+          </form>
+        </div>
+      `;
+
+      const close = (val: string | null) => {
+        backdrop.remove();
+        resolve(val);
+      };
+
+      const inputEl = backdrop.querySelector('#civDialogInput') as HTMLInputElement | HTMLTextAreaElement;
+      const errEl = backdrop.querySelector('#civDialogErr') as HTMLElement;
+
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) close(null);
+      });
+      backdrop.querySelector('#btnCivDialogCancel')?.addEventListener('click', () => close(null));
+      backdrop.querySelector('#civDialogForm')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const val = inputEl.value.trim();
+        if (opts.required && !val) {
+          errEl.textContent = 'This field is required.';
+          errEl.style.display = 'block';
+          inputEl.focus();
+          return;
+        }
+        if (opts.minLength && val.length < opts.minLength) {
+          errEl.textContent = `Please enter at least ${opts.minLength} characters.`;
+          errEl.style.display = 'block';
+          inputEl.focus();
+          return;
+        }
+        close(val);
+      });
+
+      document.body.appendChild(backdrop);
+      inputEl.focus();
+      if (!opts.multiline && opts.defaultValue) {
+        inputEl.select();
+      }
+    });
   }
 
   private escapeHtml(str?: string): string {

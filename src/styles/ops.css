@@ -21,6 +21,21 @@
   --civitas-Sand: #cbd5e1;
   --civitas-Gold: #c89b3c;
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Adaptive Theme Surfaces & Ink */
+  --civ-surface-card: #ffffff;
+  --civ-surface-subtle: #f8fafc;
+  --civ-surface-tint: #f1f5f9;
+  --civ-surface-warm: #FAF8F4;
+  --civ-surface-green: #f0fdf4;
+  --civ-surface-amber: #fffbeb;
+  --civ-border-subtle: #e2e8f0;
+  --civ-border-strong: #cbd5e1;
+  --civ-border-green: #bbf7d0;
+  --civ-border-amber: #fde68a;
+  --civ-ink: #0f172a;
+  --civ-ink-secondary: #334155;
+  --civ-ink-muted: #64748b;
+  --civ-brand-text: #075545;
 }
 
 @keyframes fadeInSlideUp {
@@ -1656,4 +1671,343 @@ textarea:focus {
 [data-theme="dark"] .civ-table-avatar {
   background: rgba(52, 211, 153, 0.14);
   color: #6ee7b7;
+}
+
+/* ==========================================================================
+   ADAPTIVE DARK MODE TOKENS, FORMS & INNER SURFACES
+   ========================================================================== */
+[data-theme="dark"] {
+  --surface-card: #101f1c;
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --text-muted: #93aba4;
+  --civ-surface-card: #101f1c;
+  --civ-surface-subtle: #152824;
+  --civ-surface-tint: #19312b;
+  --civ-surface-warm: #162a25;
+  --civ-surface-green: rgba(16, 185, 129, 0.12);
+  --civ-surface-amber: rgba(245, 158, 11, 0.13);
+  --civ-border-subtle: rgba(255, 255, 255, 0.1);
+  --civ-border-strong: rgba(255, 255, 255, 0.16);
+  --civ-border-green: rgba(52, 211, 153, 0.28);
+  --civ-border-amber: rgba(251, 191, 36, 0.3);
+  --civ-ink: #f1f5f4;
+  --civ-ink-secondary: #cfe0da;
+  --civ-ink-muted: #93aba4;
+  --civ-brand-text: #5eead4;
+}
+
+[data-theme="dark"] .ops-kpi-card,
+[data-theme="dark"] .ops-modal-header,
+[data-theme="dark"] .ops-modal-body,
+[data-theme="dark"] .ops-modal-footer {
+  background: #101f1c;
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #e6efec;
+}
+
+[data-theme="dark"] .ops-kpi-value,
+[data-theme="dark"] .ops-modal-title,
+[data-theme="dark"] .ops-card-title,
+[data-theme="dark"] .ops-page-title {
+  color: #f4f7f5;
+}
+
+[data-theme="dark"] .ops-kpi-label,
+[data-theme="dark"] .ops-kpi-sub,
+[data-theme="dark"] .ops-page-sub,
+[data-theme="dark"] .ops-field-label,
+[data-theme="dark"] label {
+  color: #a9beb8;
+}
+
+[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: #152824 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f4 !important;
+}
+
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder {
+  color: #7b958e;
+}
+
+[data-theme="dark"] option {
+  background: #101f1c;
+  color: #f1f5f4;
+}
+
+[data-theme="dark"] .ops-modal-close {
+  color: #a9beb8;
+}
+
+[data-theme="dark"] .ops-modal-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .ops-tab-btn,
+[data-theme="dark"] .btn-brand-secondary {
+  background: #152824;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #dce8e4;
+}
+
+[data-theme="dark"] .ops-tab-btn.active {
+  background: #075545;
+  color: #ffffff;
+  border-color: #075545;
+}
+
+[data-theme="dark"] .ops-table-container table td strong,
+[data-theme="dark"] .ops-card strong {
+  color: #f1f5f4;
+}
+
+[data-theme="dark"] .civ-empty-icon-ring {
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+}
+
+/* ==========================================================================
+   CIVITAS TOAST NOTIFICATIONS & BRANDED CONFIRM / INPUT DIALOGS
+   ========================================================================== */
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.civ-toast-stack {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 400px;
+  width: calc(100vw - 44px);
+  pointer-events: none;
+}
+
+.civ-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 13px;
+  background: #043D33;
+  color: #f4f7f5;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(4, 30, 24, 0.28);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  animation: toastSlideIn 0.22s var(--ease-spring) forwards;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.civ-toast.leaving {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+
+.civ-toast-icon {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.civ-toast-success {
+  background: #064e3b;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.civ-toast-success .civ-toast-icon {
+  background: rgba(52, 211, 153, 0.2);
+  color: #6ee7b7;
+}
+
+.civ-toast-error {
+  background: #7f1d1d;
+  border-color: rgba(252, 165, 165, 0.35);
+}
+
+.civ-toast-error .civ-toast-icon {
+  background: rgba(252, 165, 165, 0.2);
+  color: #fecaca;
+}
+
+.civ-toast-warning {
+  background: #78350f;
+  border-color: rgba(253, 224, 71, 0.35);
+}
+
+.civ-toast-warning .civ-toast-icon {
+  background: rgba(253, 224, 71, 0.2);
+  color: #fde68a;
+}
+
+.civ-toast-info .civ-toast-icon {
+  background: rgba(255, 255, 255, 0.14);
+  color: #d1fae5;
+}
+
+.civ-toast-body {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.civ-toast-close {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.civ-toast-close:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* Branded Confirm / Prompt Dialog Modal */
+.civ-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  background: rgba(4, 24, 20, 0.56);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.civ-dialog-card {
+  width: 100%;
+  max-width: 460px;
+  background: var(--civ-surface-card);
+  color: var(--civ-ink);
+  border: 1px solid var(--civ-border-subtle);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(4, 24, 20, 0.32);
+  overflow: hidden;
+  animation: modalPopIn 0.2s var(--ease-spring) forwards;
+}
+
+.civ-dialog-header {
+  padding: 18px 22px 12px 22px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.civ-dialog-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(7, 85, 69, 0.1);
+  color: var(--brand-green);
+}
+
+.civ-dialog-badge.danger {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+
+.civ-dialog-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--civ-ink);
+  margin: 0;
+}
+
+.civ-dialog-body {
+  padding: 0 22px 18px 22px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--civ-ink-secondary);
+  white-space: pre-line;
+}
+
+.civ-dialog-input {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--civ-border-strong);
+  background: var(--civ-surface-subtle);
+  color: var(--civ-ink);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+}
+
+.civ-dialog-input:focus {
+  outline: none;
+  border-color: var(--brand-green);
+  box-shadow: 0 0 0 3px rgba(7, 85, 69, 0.15);
+}
+
+.civ-dialog-error {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #dc2626;
+}
+
+.civ-dialog-actions {
+  padding: 14px 22px;
+  background: var(--civ-surface-subtle);
+  border-top: 1px solid var(--civ-border-subtle);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.btn-dialog-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #b91c1c;
+  padding: 8px 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-dialog-danger:hover {
+  background: #b91c1c;
+}
+
+[data-theme="dark"] .civ-dialog-badge {
+  background: rgba(52, 211, 153, 0.14);
+  color: #6ee7b7;
+}
+
+[data-theme="dark"] .civ-dialog-badge.danger {
+  background: rgba(248, 113, 113, 0.16);
+  color: #fca5a5;
 }
